@@ -11,6 +11,11 @@
         "count": 1
       }
     },
+    "src/hooks/checkoutData.ts": {
+      "crap_high": {
+        "count": 1
+      }
+    },
     "src/lib/deliveryTimes.ts": {
       "crap_high": {
         "count": 1
@@ -26,12 +31,12 @@
   "target_keys": [
     "src/lib/deliveryQuote.ts:high impact",
     "src/lib/checkoutGuards.ts:high impact",
-    "src/pages/PaymentPage.tsx:hidden coupling",
     "src/pages/ShippingPage.tsx:hidden coupling",
-    "src/components/ContactInformationForm.tsx:hidden coupling",
+    "src/pages/PaymentPage.tsx:hidden coupling",
     "src/hooks/checkoutData.ts:high impact",
-    "src/pages/paymentPage/PayHQ/PayHQ.tsx:complexity",
+    "src/components/ContactInformationForm.tsx:hidden coupling",
     "src/pages/shippingPage/ShippingForm.test.tsx:hidden coupling",
-    "src/lib/checkoutGuards.test.ts:hidden coupling"
+    "src/lib/checkoutGuards.test.ts:hidden coupling",
+    "src/pages/paymentPage/PayHQ/PayHQ.tsx:complexity"
   ]
 }
