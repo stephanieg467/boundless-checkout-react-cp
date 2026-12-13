@@ -43,7 +43,7 @@ module.exports = defineConfig([
 			"@stylistic/indent": ["error", "tab", {SwitchCase: 1}],
 			"@stylistic/no-trailing-spaces": "error",
 			"@typescript-eslint/explicit-function-return-type": "off",
-			"@typescript-eslint/no-unused-vars": "warn",
+			"@typescript-eslint/no-unused-vars": "error",
 			"@typescript-eslint/no-explicit-any": "warn",
 			"react-hooks/rules-of-hooks": "error",
 			"react-hooks/exhaustive-deps": "warn",

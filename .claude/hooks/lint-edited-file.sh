@@ -15,10 +15,32 @@ case "$file" in /*) ;; *) file="${cwd:-$project_dir}/$file" ;; esac
 file=$(realpath -- "$file") || exit 1
 case "$file" in "$project_dir"/*) ;; *) exit 0 ;; esac
 
+# Line numbers added since HEAD; every line counts as added in an untracked file.
+added_lines() {
+	if git ls-files --error-unmatch -- "$1" >/dev/null 2>&1; then
+		git diff -U0 HEAD -- "$1" | sed -nE 's/^@@ -[0-9,]+ \+([0-9]+)(,([0-9]+))? @@.*/\1 \3/p' \
+			| while read -r start count; do seq "$start" $((start + ${count:-1} - 1)); done
+	else
+		seq 1 "$(awk 'END {print NR}' "$1")"
+	fi
+}
+
+# Blocks on ESLint errors, and on `any` only in added lines so existing ones don't block unrelated edits.
+eslint_errors() {
+	local report
+	report=$(npx eslint -f json --no-warn-ignored "$1" 2>/dev/null)
+	jq -e . <<< "$report" >/dev/null 2>&1 || { echo "ESLint failed to run on $1"; return; }
+	jq -r --argjson added "$(added_lines "$1" | jq -s .)" '
+		.[] | .filePath as $path | .messages[]
+		| select(.severity == 2 or (.ruleId == "@typescript-eslint/no-explicit-any" and (.line as $line | $added | any(. == $line))))
+		| "\($path):\(.line):\(.column)  \(.message)  \(.ruleId // "")"' <<< "$report"
+}
+
 case "$file" in
 	*.ts|*.tsx|"$project_dir"/src/*.js)
 		npx eslint --fix --no-warn-ignored "$file" >/dev/null 2>&1
-		out=$(npx eslint --no-warn-ignored --quiet "$file" 2>&1) ;;
+		out=$(eslint_errors "$file"; npx oxlint --quiet "$file" 2>/dev/null)
+		[ -z "$out" ] ;;
 	*.scss)
 		npx stylelint --fix "$file" >/dev/null 2>&1
 		out=$(npx stylelint "$file" 2>&1) ;;

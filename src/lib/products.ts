@@ -1,5 +1,5 @@
 import {useAppSelector} from "../hooks/redux";
-import {Cart, CleanedCovaProduct, CovaCartItem} from "../types/cart";
+import {CleanedCovaProduct, CovaCartItem} from "../types/cart";
 
 export const covaProductPrice = (product: CleanedCovaProduct): string => {
 	const price = product.Prices[0]?.Price;
