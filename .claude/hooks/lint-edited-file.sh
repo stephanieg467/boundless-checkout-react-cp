@@ -39,8 +39,14 @@ eslint_errors() {
 case "$file" in
 	*.ts|*.tsx|"$project_dir"/src/*.js)
 		npx eslint --fix --no-warn-ignored "$file" >/dev/null 2>&1
-		out=$(eslint_errors "$file"; npx oxlint --quiet "$file" 2>/dev/null)
-		[ -z "$out" ] ;;
+		out=$(eslint_errors "$file")
+		[ -z "$out" ]
+		eslint_status=$?
+		# Anti-slop rules are warnings, so deny them; stderr only carries Node's module-type notice.
+		oxlint_out=$(npx oxlint --deny-warnings "$file" 2>/dev/null)
+		oxlint_status=$?
+		out=$(printf '%s\n%s' "$out" "$oxlint_out")
+		(( eslint_status == 0 && oxlint_status == 0 )) ;;
 	*.scss)
 		npx stylelint --fix "$file" >/dev/null 2>&1
 		out=$(npx stylelint "$file" 2>&1) ;;
