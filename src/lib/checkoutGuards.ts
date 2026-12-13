@@ -4,7 +4,7 @@ import {
 	SHIPPING_DELIVERY_ID,
 } from "../constants";
 import {IOrderService, IOrderWithCustmAttr} from "../types/Order";
-import {TShippingAlias} from "../types/shippingForm";
+import {IAddress, TAddressType, TShippingAlias} from "../types/shippingForm";
 import {ICheckoutStepper, TCheckoutStep} from "../types/common";
 import {isDeliveryQuoteFresh} from "./deliveryQuote";
 
@@ -19,13 +19,10 @@ const stepWarnings: Partial<Record<TCheckoutStep, string>> = {
 	[TCheckoutStep.deliveryDetails]: "Please complete your delivery details before continuing.",
 };
 
-const hasValue = (value: unknown): boolean => {
-	if (typeof value === "string") return value.trim().length > 0;
+const hasValue = (value: string | null | undefined): boolean =>
+	value != null && value.trim().length > 0;
 
-	return value !== null && value !== undefined;
-};
-
-const hasRequiredAddressFields = (address: any): boolean => {
+const hasRequiredAddressFields = (address: IAddress | undefined): boolean => {
 	if (!address) return false;
 
 	return [
@@ -96,8 +93,8 @@ export const isShippingStepComplete = (
 	if (!isAddressRequiredService(service)) return false;
 
 	const addresses = order?.customer?.addresses ?? [];
-	const shippingAddress = addresses.find((address: any) => address.type === "shipping");
-	const billingAddress = addresses.find((address: any) => address.type === "billing");
+	const shippingAddress = addresses.find((address) => address.type === TAddressType.shipping);
+	const billingAddress = addresses.find((address) => address.type === TAddressType.billing);
 
 	if (!hasRequiredAddressFields(shippingAddress)) return false;
 
