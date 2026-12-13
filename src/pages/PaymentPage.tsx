@@ -1,11 +1,9 @@
 import React, {useEffect, useState} from "react";
 import CheckoutLayout from "../layout/CheckoutLayout";
 import {useAppDispatch, useAppSelector} from "../hooks/redux";
-import useInitCheckoutByCart from "../hooks/initCheckout";
 import Loading from "../components/Loading";
 import PaymentMethodForm from "./paymentPage/PaymentMethodForm";
 import type {IPaymentPageData} from "./paymentPage/types";
-import type {IPaymentMethod} from "../types/Order";
 import {useTranslation} from "react-i18next";
 import {
 	CREDIT_CARD_PAYMENT_METHOD,
@@ -44,7 +42,7 @@ export default function PaymentPage() {
 }
 
 const useInitPaymentPage = () => {
-	const {isInited} = useInitCheckoutByCart();
+	const isInited = useAppSelector((state) => state.app.isInited);
 	const {order, stepper} = useAppSelector((state) => state.app);
 	const dispatch = useAppDispatch();
 	const checkoutData = getCheckoutData();
@@ -61,14 +59,14 @@ const useInitPaymentPage = () => {
 
 	useEffect(() => {
 		if (isInited && order && !paymentPage) {
-			const paymentPageData = {
+			const paymentPageData: IPaymentPageData = {
 				paymentMethods: [
 					{
 						payment_method_id: CREDIT_CARD_PAYMENT_METHOD,
 						title: "Credit Card",
 					},
-				] as IPaymentMethod[],
-			} as IPaymentPageData;
+				],
+			};
 
 			if (
 				!cartItemHasTickets &&

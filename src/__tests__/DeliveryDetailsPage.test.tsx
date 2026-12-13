@@ -15,8 +15,6 @@ vi.mock("../hooks/redux", () => ({
 	useAppDispatch: () => mockDispatch,
 }));
 
-vi.mock("../hooks/initCheckout", () => ({default: () => ({isInited: true})}));
-
 vi.mock("../layout/CheckoutLayout", () => ({
 	default: ({children}: {children: React.ReactNode}) => (
 		<div data-testid="checkout-layout">{children}</div>
@@ -46,6 +44,7 @@ describe("DeliveryDetailsPage prerequisite guard", () => {
 	it("redirects to shippingAddress and dispatches the shipping warning when contact is complete but shipping is incomplete", async () => {
 		mockState = {
 			app: {
+				isInited: true,
 				order: orderWith({customer: completeCustomer(), services: []}),
 				stepper: stepperWith({
 					currentStep: TCheckoutStep.deliveryDetails,
