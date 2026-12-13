@@ -123,11 +123,7 @@ type PreparedSalePayloadData = {
 	total: ICheckoutData["total"];
 };
 
-type PayfirmaSaleResponseData = {
-	success?: boolean;
-	paidAt?: unknown;
-	message?: string;
-};
+type PayfirmaSaleSuccess = {success: true; paidAt?: unknown};
 
 type PayfirmaSaleRequestBody = TrimmedPaymentFields &
 	PreparedSalePayloadData & {
@@ -178,9 +174,24 @@ const requiredPaymentFieldErrorMessages: Record<RequiredPaymentField, string> =
 		province: "Province/State is required",
 	};
 
-const resolvePaidAt = (paidAt: unknown): string => {
-	if (typeof paidAt === "string" && paidAt.trim() !== "") {
-		return paidAt;
+const isNonEmptyString = (value: unknown): value is string =>
+	typeof value === "string" && value.trim() !== "";
+
+const hasStringMessage = (value: unknown): value is {message: string} =>
+	typeof value === "object" &&
+	value !== null &&
+	"message" in value &&
+	typeof value.message === "string";
+
+const isPayfirmaSaleSuccess = (value: unknown): value is PayfirmaSaleSuccess =>
+	typeof value === "object" &&
+	value !== null &&
+	"success" in value &&
+	value.success === true;
+
+const resolvePaidAt = (sale: PayfirmaSaleSuccess): string => {
+	if (isNonEmptyString(sale.paidAt)) {
+		return sale.paidAt;
 	}
 
 	console.warn(
@@ -194,7 +205,7 @@ const PAYFIRMA_FIELD_HEIGHT = "56px";
 
 const PAYFIRMA_FIELD_FONT_SIZE = "14px";
 
-const COUNTRY_IDS_BY_ISO_CODE: Record<string, number[]> = {
+const COUNTRY_IDS_BY_ISO_CODE = {
 	CA: [0, 40],
 };
 
@@ -205,7 +216,7 @@ function getActivePayfirmaFieldMetrics(): PayfirmaFieldMetrics {
 function createPayfirmaInputStyle({
 	height,
 	fontSize,
-}: PayfirmaFieldMetrics): PayfirmaInputStyle {
+}: PayfirmaFieldMetrics) {
 	return {
 		height: "100%",
 		width: "100%",
@@ -485,9 +496,9 @@ async function getNonOkPayfirmaSaleMessage(
 	let message = genericPaymentFailureMessage;
 
 	try {
-		const errorData = await response.json();
+		const errorData: unknown = await response.json();
 
-		if (typeof errorData.message === "string") message = errorData.message;
+		if (hasStringMessage(errorData)) message = errorData.message;
 	} catch (parseError) {
 		console.error("[PayHQ] Failed to parse error response body", parseError);
 	}
@@ -497,15 +508,19 @@ async function getNonOkPayfirmaSaleMessage(
 
 async function parsePayfirmaSaleResponse(
 	response: Response,
-): Promise<PayfirmaSaleResponseData> {
+): Promise<PayfirmaSaleSuccess> {
 	if (!response.ok) {
 		throw new Error(await getNonOkPayfirmaSaleMessage(response));
 	}
 
-	const data = (await response.json()) as PayfirmaSaleResponseData;
+	const data: unknown = await response.json();
 
-	if (!data.success) {
-		throw new Error(data.message || genericPaymentFailureMessage);
+	if (!isPayfirmaSaleSuccess(data)) {
+		throw new Error(
+			hasStringMessage(data) && data.message
+				? data.message
+				: genericPaymentFailureMessage,
+		);
 	}
 
 	return data;
@@ -514,7 +529,7 @@ async function parsePayfirmaSaleResponse(
 async function submitPayfirmaSale(
 	payment: PayfirmaPayment,
 	{paymentFields, salePayloadOptions}: PayfirmaSaleSubmissionOptions,
-): Promise<PayfirmaSaleResponseData> {
+): Promise<PayfirmaSaleSuccess> {
 	const paymentToken = await getRequiredPaymentToken(payment);
 	const salePayloadData = prepareSalePayloadData(salePayloadOptions);
 
@@ -530,22 +545,18 @@ async function submitPayfirmaSale(
 }
 
 function reportPayfirmaPaymentError(
-	error: unknown,
+	error: Error | undefined,
 	onPaymentFailed: PaymentFailureReporter,
 ): never {
-	console.error(
-		"[PayHQ] Payment failed",
-		error instanceof Error ? error.message : String(error),
-	);
 	const adminEmail = process.env.NEXT_PUBLIC_ADMIN_EMAIL || "the store";
 
-	const finalErrorMessage =
-		error instanceof Error
-			? error.message
-			: `Payment could not be completed. Please try again or contact the store at ${adminEmail}.`;
+	const message =
+		error?.message ??
+		`Payment could not be completed. Please try again or contact the store at ${adminEmail}.`;
 
-	onPaymentFailed(finalErrorMessage);
-	throw error instanceof Error ? error : new Error(finalErrorMessage);
+	console.error("[PayHQ] Payment failed", message);
+	onPaymentFailed(message);
+	throw error ?? new Error(message);
 }
 
 const payfirmaFieldContainerSelector =
@@ -606,7 +617,7 @@ const createDefaultPaymentInstance: CreatePaymentInstance = (
 	containerId,
 	options,
 ) =>
-	new PayfirmaIframeTransaction(key, containerId, options) as PayfirmaPayment;
+	new PayfirmaIframeTransaction(key, containerId, options);
 
 const PayHQ = forwardRef<PayHQHandle, PayHQProps>(function PayHQ(
 	{
@@ -722,7 +733,7 @@ const PayHQ = forwardRef<PayHQHandle, PayHQProps>(function PayHQ(
 			style: {
 				input: createPayfirmaInputStyle(payfirmaFieldMetrics),
 			},
-		}) as PayfirmaPayment;
+		});
 
 		setPayment(paymentInstance);
 
@@ -842,11 +853,14 @@ const PayHQ = forwardRef<PayHQHandle, PayHQProps>(function PayHQ(
 
 			paymentApprovedRef.current = true;
 
-			const paidAtResult = resolvePaidAt(data.paidAt);
+			const paidAtResult = resolvePaidAt(data);
 
 			return {paidAt: paidAtResult};
 		} catch (error) {
-			reportPayfirmaPaymentError(error, onPaymentFailed);
+			reportPayfirmaPaymentError(
+				error instanceof Error ? error : undefined,
+				onPaymentFailed,
+			);
 		} finally {
 			submitInFlightRef.current = false;
 			setIsSubmitting(false);

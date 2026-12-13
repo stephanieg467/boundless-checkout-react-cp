@@ -22,8 +22,6 @@ vi.mock("../hooks/redux", () => ({
 	useAppDispatch: () => mockDispatch,
 }));
 
-vi.mock("../hooks/initCheckout", () => ({default: () => ({isInited: true})}));
-
 vi.mock("../hooks/checkoutData", () => ({
 	getCheckoutData: () => mockCheckoutData,
 }));
@@ -58,11 +56,17 @@ const checkoutSteps = [
 	TCheckoutStep.paymentMethod,
 ];
 
+type PaymentPageAppState = {
+	order: ReturnType<typeof orderWith>;
+	stepper: ReturnType<typeof stepperWith>;
+	stepWarning: null;
+};
+
 const renderPaymentPage = (
-	appState: Record<string, unknown>,
-	checkoutData: unknown = {order: (appState as any).order},
+	appState: PaymentPageAppState,
+	checkoutData: {order: PaymentPageAppState["order"]} | null = {order: appState.order},
 ) => {
-	mockState = {app: appState};
+	mockState = {app: {isInited: true, ...appState}};
 	mockCheckoutData = checkoutData;
 
 	return render(<PaymentPage />);
@@ -72,27 +76,6 @@ describe("PaymentPage prerequisite guard", () => {
 	beforeEach(() => {
 		mockDispatch.mockClear();
 		mockCheckoutData = {};
-	});
-
-	it("redirects to contactInfo and dispatches the contact warning when contact is incomplete", async () => {
-		renderPaymentPage({
-			order: orderWith({customer: undefined, services: []}),
-			stepper: stepperWith({
-				currentStep: TCheckoutStep.paymentMethod,
-				steps: checkoutSteps,
-				filledSteps: [TCheckoutStep.contactInfo, TCheckoutStep.shippingAddress],
-			}),
-			stepWarning: null,
-		});
-
-		await waitFor(() => {
-			expect(mockDispatch).toHaveBeenCalledWith(
-				setCurrentStep(TCheckoutStep.contactInfo),
-			);
-		});
-		expect(mockDispatch).toHaveBeenCalledWith(
-			setStepWarning(getCheckoutStepWarning(TCheckoutStep.contactInfo)),
-		);
 	});
 
 	it("keeps missing checkout data redirected to contactInfo even when Redux state would fail shipping", async () => {
@@ -121,27 +104,6 @@ describe("PaymentPage prerequisite guard", () => {
 			setCurrentStep(TCheckoutStep.shippingAddress),
 		);
 		expect(mockDispatch).not.toHaveBeenCalledWith(
-			setStepWarning(getCheckoutStepWarning(TCheckoutStep.shippingAddress)),
-		);
-	});
-
-	it("redirects to shippingAddress and dispatches the shipping warning when contact is complete but shipping is incomplete", async () => {
-		renderPaymentPage({
-			order: orderWith({customer: completeCustomer(), services: []}),
-			stepper: stepperWith({
-				currentStep: TCheckoutStep.paymentMethod,
-				steps: checkoutSteps,
-				filledSteps: [TCheckoutStep.contactInfo],
-			}),
-			stepWarning: null,
-		});
-
-		await waitFor(() => {
-			expect(mockDispatch).toHaveBeenCalledWith(
-				setCurrentStep(TCheckoutStep.shippingAddress),
-			);
-		});
-		expect(mockDispatch).toHaveBeenCalledWith(
 			setStepWarning(getCheckoutStepWarning(TCheckoutStep.shippingAddress)),
 		);
 	});

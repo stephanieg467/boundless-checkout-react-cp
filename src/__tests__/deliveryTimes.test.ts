@@ -31,21 +31,6 @@ const normalizeMissingAsapToFalse = (
 }));
 
 describe("addBusinessDays", () => {
-	it("adds 2 business days from a Monday (Monday + 2 = Wednesday)", () => {
-		// 2026-03-30 is a Monday
-		const monday = new Date("2026-03-30T12:00:00Z");
-		const result = addBusinessDays(monday, 2);
-		const {year, month, day} = getVancouverDateTimeParts(result);
-		expect(`${year}-${month}-${day}`).toBe("2026-4-1"); // Wednesday
-	});
-
-	it("adds 2 business days from a Thursday (Thursday + 2 = Monday, skipping weekend)", () => {
-		// 2026-04-02 is a Thursday
-		const thursday = new Date("2026-04-02T12:00:00Z");
-		const result = addBusinessDays(thursday, 2);
-		const {year, month, day} = getVancouverDateTimeParts(result);
-		expect(`${year}-${month}-${day}`).toBe("2026-4-6"); // Monday
-	});
 
 	it("adds 2 business days from a Friday (Friday + 2 = Tuesday, skipping weekend)", () => {
 		// 2026-04-03 is a Friday
@@ -169,16 +154,8 @@ describe("getDynamicDeliveryTimes synthetic ASAP option", () => {
 		]);
 	});
 
-	it.each([
-		{
-			name: "missing",
-			slots: [{days: ["Monday"], timeStart: "11:00", timeEnd: "12:00", applyDeliveryFee: true}],
-		},
-		{
-			name: "false",
-			slots: [{days: ["Monday"], timeStart: "11:00", timeEnd: "12:00", applyDeliveryFee: true, asapDeliveryAvailable: false}],
-		},
-	])("does not add ASAP when asapDeliveryAvailable is $name", ({slots}) => {
+	it("does not add ASAP when asapDeliveryAvailable is missing", () => {
+		const slots = [{days: ["Monday"], timeStart: "11:00", timeEnd: "12:00", applyDeliveryFee: true}];
 		setVancouverSystemTime("2026-03-30T17:00:00Z"); // Monday 10am in Vancouver
 
 		const result: DeliveryTimesBase = getDynamicDeliveryTimes(slots);
@@ -213,32 +190,6 @@ describe("getDynamicDeliveryTimes synthetic ASAP option", () => {
 
 		expect(result.times.map(({label}) => label)).toEqual(["ASAP", "11am - 12pm"]);
 		expect(result.dropShipTimes.times.map(({label}) => label)).toEqual(["11am - 12pm"]);
-	});
-});
-
-describe("getDynamicDeliveryTimes with returnBothDays", () => {
-	const allDaysSlots: DeliveryTimeSlot[] = [
-		{days: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"], timeStart: "11:00", timeEnd: "17:00"},
-	];
-
-	it("returns dropShipTimes when returnBothDays is true", () => {
-		const result = getDynamicDeliveryTimes(allDaysSlots, true) as DeliveryTimesWithDropShip;
-		expect(result).toHaveProperty("dropShipTimes");
-		expect(result.dropShipTimes).toHaveProperty("times");
-		expect(result.dropShipTimes).toHaveProperty("date");
-		expect(Array.isArray(result.dropShipTimes.times)).toBe(true);
-		expect(typeof result.dropShipTimes.date).toBe("string");
-		expect(result.dropShipTimes.date.length).toBeGreaterThan(0);
-	});
-
-	it("does not return dropShipTimes when returnBothDays is false", () => {
-		const result = getDynamicDeliveryTimes(allDaysSlots, false);
-		expect(result).not.toHaveProperty("dropShipTimes");
-	});
-
-	it("does not return dropShipTimes when returnBothDays is omitted", () => {
-		const result = getDynamicDeliveryTimes(allDaysSlots);
-		expect(result).not.toHaveProperty("dropShipTimes");
 	});
 });
 

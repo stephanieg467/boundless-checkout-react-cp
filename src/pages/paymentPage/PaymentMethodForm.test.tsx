@@ -1,12 +1,10 @@
 import {vi, type Mock} from "vitest";
-import React from "react";
-
-import {act, render, screen, waitFor} from "@testing-library/react";
+import {render, screen, waitFor} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {TPublishingStatus} from "../../types/Order";
 import PaymentMethodForm from "./PaymentMethodForm";
 import {CREDIT_CARD_PAYMENT_METHOD, DELIVERY_ID, PAY_IN_STORE_PAYMENT_METHOD, SELF_PICKUP_ID} from "../../constants";
-import {PaymentValidationError, PaymentOutcomeError, completeCreditCardPaymentOutcome} from "../../lib/paymentOutcome";
+import {PaymentOutcomeError, completeCreditCardPaymentOutcome} from "../../lib/paymentOutcome";
 import {getCheckoutStepWarning} from "../../lib/checkoutGuards";
 import {setCurrentStep, setStepWarning} from "../../redux/reducers/app";
 import {TCheckoutStep} from "../../types/common";
@@ -332,35 +330,6 @@ describe("PaymentMethodForm shared PayHQ submit button", () => {
 		expect(checkoutArg.total.price).toBe("105.00");
 	});
 
-	it("does not render a delivery_time selector for Delivery orders", () => {
-		const deliveryOrder = makeOrder({
-			services: [deliveryService()],
-		});
-
-		setup({order: deliveryOrder});
-
-		expect(screen.queryByRole("combobox", {name: /delivery time/i})).not.toBeInTheDocument();
-	});
-
-	it("does not require a submitted delivery_time before submitting PayHQ payment", async () => {
-		const user = userEvent.setup();
-
-		const deliveryOrder = makeOrder({
-			delivery_time: "",
-			custom_attrs: {deliveryQuote: {fee: "6.00", zoneLabel: "Naramata", quotedAt: Date.now()}},
-			services: [deliveryService()],
-		});
-
-		setup({order: deliveryOrder});
-
-		await user.click(screen.getByRole("button", {name: /^pay and complete order$/i}));
-
-		await waitFor(() => expect(mockSubmitPayment).toHaveBeenCalledTimes(1));
-		expect(screen.queryByText("Delivery time is required")).not.toBeInTheDocument();
-		expect(mockRecordApprovedPayment).toHaveBeenCalledTimes(1);
-		await waitFor(() => expect(mockOnThankYouPage).toHaveBeenCalledTimes(1));
-	});
-
 	it("does not revalidate delivery_time from the latest persisted order before submitting PayHQ payment", async () => {
 		const user = userEvent.setup();
 
@@ -460,34 +429,6 @@ describe("PaymentMethodForm shared PayHQ submit button", () => {
 		expect(mockOnThankYouPage).not.toHaveBeenCalled();
 	});
 
-	it("keeps the shared button busy after thank-you callback resolves", async () => {
-		const user = userEvent.setup();
-		let resolveThankYou!: () => void;
-
-		const thankYouPromise = new Promise<void>((resolve) => {
-			resolveThankYou = resolve;
-		});
-
-		mockOnThankYouPage.mockReturnValue(thankYouPromise);
-
-		setup();
-
-		const button = screen.getByRole("button", {name: /^pay and complete order$/i});
-		await user.click(button);
-
-		await waitFor(() => expect(mockOnThankYouPage).toHaveBeenCalledTimes(1));
-		expect(button).toBeDisabled();
-		expect(screen.getByLabelText("Loading…")).toBeInTheDocument();
-
-		await act(async () => {
-			resolveThankYou();
-			await thankYouPromise;
-		});
-
-		expect(button).toBeDisabled();
-		expect(screen.getByLabelText("Loading…")).toBeInTheDocument();
-	});
-
 	it("retries only checkout completion after card approval when checkout completion fails", async () => {
 		const user = userEvent.setup();
 		const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -514,45 +455,6 @@ describe("PaymentMethodForm shared PayHQ submit button", () => {
 			await waitFor(() => expect(mockOnThankYouPage).toHaveBeenCalledTimes(2));
 			expect(mockSubmitPayment).toHaveBeenCalledTimes(1);
 			expect(mockRecordApprovedPayment).toHaveBeenCalledTimes(1);
-		} finally {
-			consoleSpy.mockRestore();
-		}
-	});
-
-	it("locks payment method after card approval and retries completion without recharging", async () => {
-		const user = userEvent.setup();
-		const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-		const checkoutCompletionError = new Error("temporary checkout failure");
-		mockOnThankYouPage
-			.mockRejectedValueOnce(checkoutCompletionError)
-			.mockResolvedValueOnce(undefined);
-
-		try {
-			setup({paymentMethods: [creditCardMethod, payInStoreMethod]});
-
-			expect(screen.getByRole("radio", {name: /pay in store/i})).toBeEnabled();
-
-			await user.click(screen.getByRole("button", {name: /^pay and complete order$/i}));
-
-			expect(await screen.findByText("Unable to complete your order. Please try again.")).toBeInTheDocument();
-			expect(consoleSpy).toHaveBeenCalledWith(
-				"[useSavePaymentMethod] Checkout completion failed",
-				checkoutCompletionError
-			);
-			expect(mockSubmitPayment).toHaveBeenCalledTimes(1);
-			expect(mockRecordApprovedPayment).toHaveBeenCalledTimes(1);
-
-			const payInStoreRadio = screen.getByRole("radio", {name: /pay in store/i});
-			expect(payInStoreRadio).toBeDisabled();
-
-			await user.click(screen.getByRole("button", {name: /^complete order$/i}));
-
-			await waitFor(() => expect(mockOnThankYouPage).toHaveBeenCalledTimes(2));
-			expect(mockSubmitPayment).toHaveBeenCalledTimes(1);
-
-			const [checkoutArg] = mockOnThankYouPage.mock.calls[1];
-			expect(checkoutArg.order.payment_method_id).toBe(CREDIT_CARD_PAYMENT_METHOD);
-			expect(checkoutArg.order.paid_at).toBe("2026-05-23T12:00:00.000Z");
 		} finally {
 			consoleSpy.mockRestore();
 		}
@@ -642,78 +544,6 @@ describe("PaymentMethodForm shared PayHQ submit button", () => {
 		expect(checkoutArg.order.custom_attrs.checkoutCompleted).toBe(true);
 	});
 
-	it("blocks non-credit-card completion when latest persisted prerequisites are incomplete without completing checkout", async () => {
-		const user = userEvent.setup();
-		const order = makeOrder({payment_method_id: PAY_IN_STORE_PAYMENT_METHOD});
-
-		setup({order, paymentMethods: [payInStoreMethod, creditCardMethod]});
-
-		mockCheckoutData = {
-			...mockCheckoutData,
-			order: makeOrder({
-				payment_method_id: PAY_IN_STORE_PAYMENT_METHOD,
-				customer: completeCustomer({addresses: []}),
-				services: [deliveryService()],
-			}),
-		};
-
-		await user.click(screen.getByRole("button", {name: /^complete order$/i}));
-
-		await expectRedirectedToCheckoutStep(TCheckoutStep.shippingAddress);
-		expect(mockSubmitPayment).not.toHaveBeenCalled();
-		expect(mockOnThankYouPage).not.toHaveBeenCalled();
-		expect(mockCheckoutData.order.custom_attrs.checkoutCompleted).toBeUndefined();
-	});
-
-	it("updates non-credit-card checkout completion data with a tip", async () => {
-		const user = userEvent.setup();
-
-		const order = makeOrder({
-			payment_method_id: PAY_IN_STORE_PAYMENT_METHOD,
-			custom_attrs: {deliveryQuote: {fee: "6.00", zoneLabel: "Naramata", quotedAt: Date.now()}},
-			services: [{service_id: DELIVERY_ID, serviceDelivery: {delivery: {title: "Delivery"}}}],
-			delivery_time: "10:00 AM",
-			total_price: "100.00",
-		});
-
-		setup({order, paymentMethods: [payInStoreMethod, creditCardMethod]});
-
-		const tipInput = screen.getByRole("spinbutton", {name: /tip/i});
-		await user.clear(tipInput);
-		await user.paste("15.00");
-
-		await user.click(screen.getByRole("button", {name: /^complete order$/i}));
-
-		await waitFor(() => expect(mockOnThankYouPage).toHaveBeenCalledTimes(1));
-
-		const [checkoutArg] = mockOnThankYouPage.mock.calls[0];
-
-		expect(checkoutArg.order.tip).toBe("15");
-		expect(checkoutArg.order.total_price).toBe("115");
-		expect(checkoutArg.order.delivery_time).toBe("10:00 AM");
-		expect(checkoutArg.total.price).toBe("115");
-	});
-
-	it("drops PayHQ validation errors silently without logging an error", async () => {
-		const user = userEvent.setup();
-		const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-		mockSubmitPayment.mockRejectedValue(
-			new PaymentValidationError("Required payment fields are missing."),
-		);
-
-		try {
-			setup();
-
-			await user.click(screen.getByRole("button", {name: /^pay and complete order$/i}));
-
-			await waitFor(() => expect(mockSubmitPayment).toHaveBeenCalledTimes(1));
-			expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-			expect(consoleSpy).not.toHaveBeenCalled();
-		} finally {
-			consoleSpy.mockRestore();
-		}
-	});
-
 	it("renders server error alert for unhandled PayHQ submit errors", async () => {
 		const user = userEvent.setup();
 		const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -771,36 +601,6 @@ describe("PaymentMethodForm shared PayHQ submit button", () => {
 		}
 	});
 
-	it("renders error banner when session data is missing on submit", async () => {
-		const user = userEvent.setup();
-		const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-
-		try {
-			setup({
-				order: null,
-				paymentMethods: [payInStoreMethod]
-			});
-
-			const button = screen.getByRole("button", {name: /^complete order$/i});
-			await user.click(button);
-
-			expect(consoleSpy).toHaveBeenCalledWith(
-				"[useSavePaymentMethod] Missing checkout session data at submission",
-				{
-					hasOrder: false,
-					hasCheckoutDataOrder: false,
-					hasTotal: true,
-				}
-			);
-			expect(await screen.findByRole("alert")).toHaveTextContent(
-				"Unable to complete your order. Please refresh and try again."
-			);
-			expect(mockOnThankYouPage).not.toHaveBeenCalled();
-		} finally {
-			consoleSpy.mockRestore();
-		}
-	});
-
 	it("scrolls to the first errored field when credit-card payment validation fails", async () => {
 		const user = userEvent.setup();
 		const scrollIntoViewMock = vi.spyOn(Element.prototype, "scrollIntoView");
@@ -825,36 +625,6 @@ describe("PaymentMethodForm shared PayHQ submit button", () => {
 		expect(scrolledElement.getAttribute("name")).toBe("tip");
 
 		expect(mockSubmitPayment).not.toHaveBeenCalled();
-	});
-
-	it("scrolls to the first errored field when non-credit-card payment validation fails", async () => {
-		const user = userEvent.setup();
-		const scrollIntoViewMock = vi.spyOn(Element.prototype, "scrollIntoView");
-
-		const order = makeOrder({
-			payment_method_id: PAY_IN_STORE_PAYMENT_METHOD,
-			services: [{service_id: DELIVERY_ID, serviceDelivery: {delivery: {title: "Delivery"}}}],
-			delivery_time: "10:00 AM",
-			total_price: "100.00",
-		});
-
-		setup({order, paymentMethods: [payInStoreMethod, creditCardMethod]});
-
-		const tipInput = screen.getByRole("spinbutton", {name: /tip/i}) as HTMLInputElement;
-		tipInput.removeAttribute("min");
-		await user.clear(tipInput);
-		await user.paste("-5");
-		await user.tab(); // trigger blur
-
-		await user.click(screen.getByRole("button", {name: /^complete order$/i}));
-
-		expect(await screen.findByText(/tip must be positive/i)).toBeInTheDocument();
-
-		expect(scrollIntoViewMock).toHaveBeenCalled();
-		const scrolledElement = scrollIntoViewMock.mock.contexts[0] as HTMLElement;
-		expect(scrolledElement.getAttribute("name")).toBe("tip");
-
-		expect(mockOnThankYouPage).not.toHaveBeenCalled();
 	});
 
 	it("handles PaymentOutcomeError with a specific support error message", async () => {

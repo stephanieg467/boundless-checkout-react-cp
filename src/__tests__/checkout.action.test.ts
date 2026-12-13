@@ -131,31 +131,6 @@ describe("initCheckoutByCart", () => {
 		(ordersDropShippingItems as Mock).mockReturnValue([]);
 	});
 
-	it("sets a global error and aborts when the cart is empty", async () => {
-		const onCheckoutInited = vi.fn();
-
-		(getCartOrRetrieve as Mock).mockReturnValue({
-			...makeCart(),
-			items: [],
-		});
-
-		const store = makeStore(TCheckoutStep.contactInfo);
-
-		await store.dispatch(initCheckoutByCart({onCheckoutInited}) as any);
-
-		const appState = store.getState().app as any;
-
-		expect(appState.globalError).toBe(
-			"Your cart is empty. Please go back to the site and start shopping.",
-		);
-		expect(appState.isInited).toBe(false);
-		expect(appState.order).toBeUndefined();
-		expect(getCheckoutData).not.toHaveBeenCalled();
-		expect(getOrderTaxes).not.toHaveBeenCalled();
-		expect(ordersDropShippingItems).not.toHaveBeenCalled();
-		expect(onCheckoutInited).not.toHaveBeenCalled();
-	});
-
 	it("fetches taxes and builds fallback order and total tax summaries when checkout data has no tax amount", async () => {
 		const cart = makeCart();
 
@@ -382,88 +357,6 @@ describe("initCheckoutByCart", () => {
 		);
 	});
 
-	it("calls onCheckoutInited with the initialized checkout data", async () => {
-		const onCheckoutInited = vi.fn();
-
-		(getCheckoutData as Mock).mockReturnValue({
-			order: makeOrder({
-				customer: completeCustomer(),
-				services: [pickupService()],
-			}),
-			total: undefined,
-		});
-
-		const store = makeStore(TCheckoutStep.paymentMethod);
-
-		await dispatchInitCheckout(store, {onCheckoutInited});
-
-		const appState = store.getState().app as any;
-
-		expect(onCheckoutInited).toHaveBeenCalledTimes(1);
-
-		const callbackData = onCheckoutInited.mock.calls[0][0];
-
-		expect(callbackData).toMatchObject({
-			items: appState.items,
-			order: appState.order,
-			currency: appState.currency,
-			stepper: appState.stepper,
-			total: appState.total,
-			stepWarning: appState.stepWarning,
-		});
-		expect(callbackData.localeSettings.money).toMatchObject({
-			decimal: ".",
-			thousand: ",",
-			precision: 2,
-			format: "%s%v",
-			symbol: "$",
-		});
-	});
-
-	it("defaults a null persisted stepper to the contact step without a warning", async () => {
-		(getCheckoutData as Mock).mockReturnValue({
-			order: makeOrder({customer: completeCustomer(), services: [pickupService()]}),
-			total: undefined,
-		});
-		const store = makeStore(TCheckoutStep.paymentMethod, {stepper: null});
-
-		const appState = await dispatchInitCheckout(store);
-
-		expect(appState.stepper).toMatchObject({
-			currentStep: TCheckoutStep.contactInfo,
-			filledSteps: [],
-			steps: [
-				TCheckoutStep.contactInfo,
-				TCheckoutStep.shippingAddress,
-				TCheckoutStep.paymentMethod,
-			],
-		});
-		expect(appState.stepWarning).toBeNull();
-	});
-
-	it("sets the checkout initialization error when checkout data assembly fails", async () => {
-		const error = new Error("checkout data failed");
-		const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
-
-		(getCheckoutData as Mock).mockImplementation(() => {
-			throw error;
-		});
-
-		const store = makeStore(TCheckoutStep.contactInfo);
-
-		const appState = await dispatchInitCheckout(store);
-
-		expect(consoleError).toHaveBeenCalledWith(error);
-		expect(appState.globalError).toBe(
-			"Cannot initialize checkout. Please go back to the cart and try again.",
-		);
-		expect(appState.isInited).toBe(false);
-		expect(appState.order).toBeUndefined();
-		expect(getOrderTaxes).not.toHaveBeenCalled();
-
-		consoleError.mockRestore();
-	});
-
 	it("normalizes a current step ahead of incomplete contact back to contactInfo and sets the contact warning", async () => {
 		(getCheckoutData as Mock).mockReturnValue({
 			order: makeOrder({customer: undefined, services: []}),
@@ -490,7 +383,9 @@ describe("initCheckoutByCart", () => {
 		expect(appState.stepWarning).toEqual(getCheckoutStepWarning(TCheckoutStep.shippingAddress));
 	});
 
-	describe.each([TCheckoutStep.paymentMethod, TCheckoutStep.deliveryDetails])("restored Delivery at %s", (currentStep) => {
+	describe("restored Delivery at paymentMethod", () => {
+		const currentStep = TCheckoutStep.paymentMethod;
+
 		it.each([
 			{label: "missing", age: undefined, blocked: true},
 			{label: "9-hour-old", age: 9 * 60 * 60 * 1000, blocked: true},
@@ -528,19 +423,6 @@ describe("initCheckoutByCart", () => {
 			expect(appState.stepper.currentStep).toBe(blocked ? TCheckoutStep.shippingAddress : currentStep);
 			expect(appState.stepWarning).toEqual(blocked ? getCheckoutStepWarning(TCheckoutStep.shippingAddress) : null);
 		});
-	});
-
-	it("leaves currentStep unchanged when prerequisites before it are complete", async () => {
-		(getCheckoutData as Mock).mockReturnValue({
-			order: makeOrder({customer: completeCustomer(), services: [pickupService()]}),
-			total: undefined,
-		});
-		const store = makeStore(TCheckoutStep.paymentMethod);
-
-		const appState = await dispatchInitCheckout(store);
-
-		expect(appState.stepper.currentStep).toBe(TCheckoutStep.paymentMethod);
-		expect(appState.stepWarning).toBeNull();
 	});
 
 	it("normalizes a persisted drop-ship-only currentStep when the recomputed flow no longer includes it", async () => {

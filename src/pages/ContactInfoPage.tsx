@@ -1,11 +1,11 @@
 import React from "react";
 import CheckoutLayout from "../layout/CheckoutLayout";
 import ContactInformationForm from "../components/ContactInformationForm";
-import useInitCheckoutByCart from "../hooks/initCheckout";
+import {useAppSelector} from "../hooks/redux";
 import Loading from "../components/Loading";
 
 export default function ContactInfoPage() {
-	const {isInited} = useInitCheckoutByCart();
+	const isInited = useAppSelector((state) => state.app.isInited);
 
 	if (!isInited) {
 		return <Loading />;

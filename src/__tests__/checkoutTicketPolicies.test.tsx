@@ -21,15 +21,9 @@ const mockPaymentMethodForm = vi.fn();
 
 const mockShippingForm = vi.fn();
 
-const mockInitCheckout = vi.fn(() => ({isInited: true}));
-
 vi.mock("../hooks/redux", () => ({
 	useAppSelector: (selector: any) => selector(mockState),
 	useAppDispatch: () => mockDispatch,
-}));
-
-vi.mock("../hooks/initCheckout", () => ({
-	default: () => mockInitCheckout(),
 }));
 
 vi.mock("../hooks/checkoutData", () => ({
@@ -94,6 +88,7 @@ function setCheckoutState(items: any[]) {
 	const order = makeOrder();
 	mockState = {
 		app: {
+			isInited: true,
 			order,
 			items,
 			stepper: {steps: [], filledSteps: ["contactInfo"]},
@@ -105,7 +100,6 @@ function setCheckoutState(items: any[]) {
 describe("checkout ticket policy regressions", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-		mockInitCheckout.mockReturnValue({isInited: true});
 	});
 
 	it("does not offer pay-in-store for workshop ticket carts", async () => {

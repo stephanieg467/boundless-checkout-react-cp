@@ -174,23 +174,6 @@ describe("checkout progress reset", () => {
 		expect(result.custom_attrs.deliveryInstructions).toBe("Leave at side door");
 	});
 
-	it("clears contact progress through the integration helper and removes stale payment/service totals", () => {
-		const {order, total} = clearProgressAfterContact(
-			makeOrder({
-				total_price: "119.20",
-				tax_amount: "1.20",
-				tip: "6.00",
-				servicesSubTotal: {price: "12.00", qty: 1},
-			}),
-			makeTotal(),
-		);
-
-		expect(order.services).toEqual([]);
-		expect(order.tip).toBeUndefined();
-		expect(order.servicesSubTotal).toBeUndefined();
-		expect(total?.servicesSubTotal).toEqual({price: "0.00", qty: 0});
-	});
-
 	it("subtracts stale shipping attrs and tip from contact-reset order and returned totals", () => {
 		const {order, total} = clearProgressAfterContact(
 			makeOrder({

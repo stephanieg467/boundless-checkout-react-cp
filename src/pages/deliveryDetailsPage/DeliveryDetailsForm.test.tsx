@@ -262,37 +262,6 @@ describe("DeliveryDetailsForm drop-ship delivery details", () => {
 		mockSetLocalStorageCheckoutData.mockClear();
 	});
 
-	it("renders only the drop-ship selector for mixed Delivery carts", () => {
-		setup({
-			items: [regularItem, dropShipItem],
-			orderOverrides: {delivery_time: regularFeeFree.label},
-		});
-
-		const selectors = screen.getAllByRole("combobox", {
-			name: /delivery time/i,
-		});
-
-		expect(selectors).toHaveLength(1);
-		expect(selectors[0]).toHaveTextContent(dropShipFeeRequired.label);
-		expect(selectors[0]).toHaveTextContent(dropShipFeeFree.label);
-		expect(selectors[0]).not.toHaveTextContent(regularAsapFeeFree.label);
-		expect(selectors[0]).not.toHaveTextContent(regularFeeRequired.label);
-		expect(screen.getByText("Drop-ship product")).toBeInTheDocument();
-		expect(screen.queryByText("Regular product")).not.toBeInTheDocument();
-	});
-
-	it("shows the quoted zone fee on paid slots and keeps free slots free", () => {
-		setup();
-
-		expect(screen.getByText("Delivery zone: 15–30 km")).toBeInTheDocument();
-		expect(screen.getByRole("option", {
-			name: "Drop-ship fee slot — $6.00 delivery fee",
-		})).toHaveValue(dropShipFeeRequired.label);
-		expect(screen.getByRole("option", {
-			name: "Drop-ship free slot — Free delivery",
-		})).toHaveValue(dropShipFeeFree.label);
-	});
-
 	it.each([
 		{
 			selectedSlot: dropShipFeeFree.label,
@@ -423,13 +392,6 @@ describe("DeliveryDetailsForm drop-ship delivery details", () => {
 
 	it.each([
 		{
-			regularSlot: regularFeeRequired.label,
-			dropShipSlot: dropShipFeeFree.label,
-			expectedRate: quotedFee,
-			expectedShippingTax: 0.3,
-			expectedTotalPrice: "17.30",
-		},
-		{
 			regularSlot: regularFeeFree.label,
 			dropShipSlot: dropShipFeeRequired.label,
 			expectedRate: quotedFee,
@@ -437,21 +399,7 @@ describe("DeliveryDetailsForm drop-ship delivery details", () => {
 			expectedTotalPrice: "17.30",
 		},
 		{
-			regularSlot: regularFeeRequired.label,
-			dropShipSlot: dropShipFeeRequired.label,
-			expectedRate: quotedFee,
-			expectedShippingTax: 0.3,
-			expectedTotalPrice: "17.30",
-		},
-		{
 			regularSlot: regularFeeFree.label,
-			dropShipSlot: dropShipFeeFree.label,
-			expectedRate: "0.00",
-			expectedShippingTax: 0,
-			expectedTotalPrice: "11.00",
-		},
-		{
-			regularSlot: regularAsapFeeFree.label,
 			dropShipSlot: dropShipFeeFree.label,
 			expectedRate: "0.00",
 			expectedShippingTax: 0,

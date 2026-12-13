@@ -19,6 +19,7 @@ export default {
 		typescript({
 			tsconfig: './tsconfig.json',
 			include: ["src/**/*"],
+			exclude: ["src/**/*.test.*", "src/__tests__/**", "src/setupTests.ts"],
 		}),
 		commonjs(),
 		babel({

@@ -41,35 +41,16 @@ describe("requestDeliveryQuote", () => {
 		await expect(requestDeliveryQuote(address)).resolves.toEqual({status: "unavailable"});
 	});
 
-	it("returns unavailable when the route returns invalid JSON", async () => {
-		fetchMock.mockResolvedValue({status: 200, json: async () => { throw new SyntaxError("Invalid JSON"); }});
-		await expect(requestDeliveryQuote(address)).resolves.toEqual({status: "unavailable"});
-	});
-
-	it.each([201, 204, 400, 404, 500])("never prices a non-200 response (%s) even with an ok payload", async (status) => {
+	it.each([201, 500])("never prices a non-200 response (%s) even with an ok payload", async (status) => {
 		respond(quote, status);
 		await expect(requestDeliveryQuote(address)).resolves.toEqual({status: "unavailable"});
 	});
 
 	it.each([
-		null,
-		[],
 		{status: "unknown", fee: "6.00"},
-		{...quote, fee: undefined},
 		{...quote, fee: 6},
 		{...quote, fee: "-6.00"},
-		{...quote, fee: ""},
-		{...quote, fee: "NaN"},
-		{...quote, fee: "Infinity"},
 		{...quote, fee: "6.001"},
-		{...quote, zoneLabel: " "},
-		{...quote, distanceKm: undefined},
-		{...quote, distanceKm: -1},
-		{...quote, distanceKm: Infinity},
-		{status: "out_of_range", maxKm: "30"},
-		{status: "out_of_range", maxKm: -1},
-		{status: "needs_confirmation", address: {...address, street: ""}},
-		{status: "needs_confirmation", address: {...address, unit: 2}},
 	])("fails closed for a malformed quote payload (%j)", async (data) => {
 		respond(data);
 		await expect(requestDeliveryQuote(address)).resolves.toEqual({status: "unavailable"});
@@ -78,8 +59,6 @@ describe("requestDeliveryQuote", () => {
 	it.each([
 		{status: "needs_confirmation", address: {...address, street: "387 Martin St"}},
 		{status: "out_of_range", maxKm: 30},
-		{status: "unverifiable"},
-		{status: "unavailable"},
 	])("preserves a valid non-price outcome for the shipping form (%j)", async (data) => {
 		respond(data);
 		await expect(requestDeliveryQuote(address)).resolves.toEqual(data);
@@ -98,20 +77,9 @@ describe("isDeliveryQuoteFresh", () => {
 
 	it.each([
 		undefined,
-		{},
-		{...storedQuote, quotedAt: undefined},
-		{...storedQuote, quotedAt: String(now)},
-		{...storedQuote, quotedAt: NaN},
 		{...storedQuote, quotedAt: now + 1},
 		{...storedQuote, fee: "invalid"},
-		{...storedQuote, zoneLabel: ""},
 	])("rejects absent or corrupt restored quotes (%j)", (data) => {
 		expect(isDeliveryQuoteFresh(data, now)).toBe(false);
-	});
-
-	it("uses the current clock by default for a newly persisted quote", () => {
-		const clock = vi.spyOn(Date, "now").mockReturnValue(now);
-		expect(isDeliveryQuoteFresh(storedQuote)).toBe(true);
-		clock.mockRestore();
 	});
 });

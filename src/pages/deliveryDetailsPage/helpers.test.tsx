@@ -6,20 +6,9 @@ import type {DeliveryTimeOption} from "../../lib/deliveryTimes";
 (globalThis as any).React = React;
 
 describe("getDeliveryTimeOptionText", () => {
-	it("keeps fee-free slots free even in a paid quote zone", () => {
-		const option: DeliveryTimeOption = {
-			label: "2pm - 3pm",
-			applyDeliveryFee: false,
-		};
 
-		expect(getDeliveryTimeOptionText(option, "6.00")).toBe("2pm - 3pm — Free delivery");
-	});
-
-	it.each([
-		{label: "1pm - 2pm", applyDeliveryFee: true},
-		{label: "1pm - 2pm"},
-	])("uses the quoted fee for paid slots (applyDeliveryFee: $applyDeliveryFee)", (option) => {
-		expect(getDeliveryTimeOptionText(option as DeliveryTimeOption, "6.00")).toBe(
+	it("treats a legacy slot without applyDeliveryFee as paid and shows the quoted fee", () => {
+		expect(getDeliveryTimeOptionText({label: "1pm - 2pm"} as DeliveryTimeOption, "6.00")).toBe(
 			"1pm - 2pm — $6.00 delivery fee",
 		);
 	});

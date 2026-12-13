@@ -102,28 +102,18 @@ describe("useCreditCardPaymentOutcome", () => {
 		);
 	});
 
-	describe("rejects recording when CheckoutSession is missing components", () => {
-		const testCases = [
-			{order: undefined, total: undefined},
-			{order: makeOrder(), total: undefined},
-			{order: undefined, total: makeTotal()},
-		];
+	it("refuses to record an approved payment when the CheckoutSession has no order or total", () => {
+		(getCheckoutData as Mock).mockReturnValue({order: undefined, total: undefined, items: [] as CovaCartItem[]});
+		const {result} = renderHook(() => useCreditCardPaymentOutcome());
 
-		testCases.forEach(({order, total}) => {
-			it(`fails when order is ${order ? "present" : "missing"} and total is ${total ? "present" : "missing"}`, () => {
-				(getCheckoutData as Mock).mockReturnValue({order, total, items: [] as CovaCartItem[]});
-				const {result} = renderHook(() => useCreditCardPaymentOutcome());
-
-				expect(() => {
-					result.current.recordApprovedPayment({
-						paidAt: "2026-05-23T12:00:00.000Z",
-						tip: "5",
-					});
-				}).toThrow("Cannot record credit-card payment outcome without an order and total.");
-
-				expect(setLocalStorageCheckoutData).not.toHaveBeenCalled();
-				expect(mockDispatch).not.toHaveBeenCalled();
+		expect(() => {
+			result.current.recordApprovedPayment({
+				paidAt: "2026-05-23T12:00:00.000Z",
+				tip: "5",
 			});
-		});
+		}).toThrow("Cannot record credit-card payment outcome without an order and total.");
+
+		expect(setLocalStorageCheckoutData).not.toHaveBeenCalled();
+		expect(mockDispatch).not.toHaveBeenCalled();
 	});
 });

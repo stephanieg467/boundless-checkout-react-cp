@@ -1,4 +1,4 @@
-import React, {MouseEvent} from "react";
+import React, {MouseEvent, isValidElement} from "react";
 import Container from "@mui/material/Container";
 import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
 import {TClickedElement} from "../lib/elementEvents";
@@ -50,13 +50,7 @@ export const Logo = () => {
 
 	const textLogoClass = "bdl-header__text-logo";
 
-	if (logo) {
-		return typeof logo === "string" ? (
-			<h1 className={textLogoClass}>{logo}</h1>
-		) : (
-			<>{logo}</>
-		);
-	} else {
-		return <h1 className={textLogoClass}>Checkout</h1>;
-	}
+	if (!logo) return <h1 className={textLogoClass}>Checkout</h1>;
+
+	return isValidElement(logo) ? logo : <h1 className={textLogoClass}>{logo}</h1>;
 };

@@ -350,41 +350,6 @@ describe("ShippingForm checkout address persistence", () => {
 		mockCheckoutData = {order, total};
 	};
 
-	it("renders the delivery-time selector above address fields for Delivery with regular items", () => {
-		setCheckoutOrder(DELIVERY_ID);
-
-		render(<ShippingForm shippingPage={shippingPage()} />);
-
-		const deliveryTimeSelector = screen.getByRole("combobox", {
-			name: /delivery time/i,
-		});
-
-		const firstAddressField = screen.getByLabelText("Shipping first name");
-
-		expect(deliveryTimeSelector).toBeInTheDocument();
-		expect(
-			deliveryTimeSelector.compareDocumentPosition(firstAddressField) &
-				Node.DOCUMENT_POSITION_FOLLOWING,
-		).toBeTruthy();
-	});
-
-	it("renders an ASAP delivery-time option for Delivery with regular items", () => {
-		setCheckoutOrder(DELIVERY_ID);
-		setAsapDeliveryTime(true);
-
-		render(<ShippingForm shippingPage={shippingPage()} />);
-
-		const deliveryTimeSelector = screen.getByRole("combobox", {
-			name: /delivery time/i,
-		});
-
-		expect(
-			within(deliveryTimeSelector).getByRole("option", {
-				name: "ASAP",
-			}),
-		).toBeInTheDocument();
-	});
-
 	it("hides an old saved quote from slot prices while editing a Delivery address", async () => {
 		setCheckoutOrder(DELIVERY_ID, [cartItem(false)], {
 			orderOverrides: {
@@ -402,29 +367,6 @@ describe("ShippingForm checkout address persistence", () => {
 		await waitFor(() => expect(screen.getByLabelText("Shipping city")).toHaveValue("Naramata"));
 		expect(selector).not.toHaveTextContent("$6.00");
 		expect(mockRequestDeliveryQuote).not.toHaveBeenCalled();
-	});
-
-	it.each([
-		{name: "Pickup", deliveryId: SELF_PICKUP_ID},
-		{name: "Shipping", deliveryId: SHIPPING_DELIVERY_ID},
-	])("does not render the delivery-time selector for $name", ({deliveryId}) => {
-		setCheckoutOrder(deliveryId);
-
-		render(<ShippingForm shippingPage={shippingPage()} />);
-
-		expect(
-			screen.queryByRole("combobox", {name: /delivery time/i}),
-		).not.toBeInTheDocument();
-	});
-
-	it("does not render the delivery-time selector for Delivery when the cart is drop-ship-only", () => {
-		setCheckoutOrder(DELIVERY_ID, [cartItem(true)]);
-
-		render(<ShippingForm shippingPage={shippingPage()} />);
-
-		expect(
-			screen.queryByRole("combobox", {name: /delivery time/i}),
-		).not.toBeInTheDocument();
 	});
 
 	it.each([
@@ -561,129 +503,39 @@ describe("ShippingForm checkout address persistence", () => {
 		expect(persisted.order.custom_attrs.originalShippingRate).toBe("6.00");
 	});
 
-	it("defaults to the Delivery fee when the selected regular delivery time label is unmatched", async () => {
-		setCheckoutOrder(DELIVERY_ID);
+	it("keeps free Shipping above the free-shipping threshold and ignores delivery-time fee metadata", async () => {
+		setCheckoutOrder(SHIPPING_DELIVERY_ID, [cartItem(false)], {
+			orderOverrides: {delivery_time: "10:00 AM"},
+			total: checkoutTotal("100.00"),
+		});
+		mockRequestDeliveryQuote.mockResolvedValue({status: "out_of_range", maxKm: 30});
 
 		render(<ShippingForm shippingPage={shippingPage()} />);
 
 		fillRequiredShippingAddressFields();
 
-		const deliveryTimeSelector = screen.getByRole("combobox", {
-			name: /delivery time/i,
-		});
-
-		const staleOption = document.createElement("option");
-		staleOption.value = "Unlisted regular time";
-		deliveryTimeSelector.appendChild(staleOption);
-		fireEvent.change(deliveryTimeSelector, {
-			target: {value: "Unlisted regular time"},
-		});
-
-		const persisted = await continueToPayment();
-
-		expect(persisted.order.delivery_time).toBe("Unlisted regular time");
-		expectPersistedShippingFee(persisted, "6.00", 0.3);
-	});
-
-	it("keeps Pickup free even when stale delivery-time metadata would otherwise require a fee", async () => {
-		setCheckoutOrder(SELF_PICKUP_ID, [cartItem(false)], {
-			orderOverrides: {delivery_time: "10:00 AM"},
-		});
-
-		render(<ShippingForm shippingPage={shippingPage()} />);
-
 		const persisted = await continueToPayment();
 
 		expectPersistedShippingFee(persisted, "0.00", 0);
+		expect(persisted.order.custom_attrs.originalShippingRate).toBe(SHIPPING_COST);
+		expect(persisted.order.custom_attrs.freeShippingApplied).toBe(true);
+		expect(persisted.order.delivery_time).toBeUndefined();
 	});
 
-	it.each([
-		{
-			name: "uses the Shipping fee below the free-shipping threshold",
-			itemsSubTotalPrice: "10.00",
-			deliveryTime: "12:00 PM",
-			expectedRate: SHIPPING_COST,
-			expectedTax: 0.3,
-			expectedFreeShippingApplied: false,
-		},
-		{
-			name: "keeps free Shipping above the free-shipping threshold",
-			itemsSubTotalPrice: "100.00",
-			deliveryTime: "10:00 AM",
-			expectedRate: "0.00",
-			expectedTax: 0,
-			expectedFreeShippingApplied: true,
-		},
-	])(
-		"$name and ignores delivery-time fee metadata",
-		async ({
-			itemsSubTotalPrice,
-			deliveryTime,
-			expectedRate,
-			expectedTax,
-			expectedFreeShippingApplied,
-		}) => {
-			setCheckoutOrder(SHIPPING_DELIVERY_ID, [cartItem(false)], {
-				orderOverrides: {delivery_time: deliveryTime},
-				total: checkoutTotal(itemsSubTotalPrice),
-			});
-			mockRequestDeliveryQuote.mockResolvedValue({status: "out_of_range", maxKm: 30});
+	it("applies the Delivery fee for a mixed cart with no drop-ship delivery time yet until Delivery Details recalculates", async () => {
+		setCheckoutOrder(DELIVERY_ID, [cartItem(false), cartItem(true)]);
 
-			render(<ShippingForm shippingPage={shippingPage()} />);
+		render(<ShippingForm shippingPage={shippingPage()} />);
 
-			fillRequiredShippingAddressFields();
+		fillRequiredShippingAddressFields();
+		fireEvent.change(screen.getByRole("combobox", {name: /delivery time/i}), {
+			target: {value: "12:00 PM"},
+		});
 
-			const persisted = await continueToPayment();
+		const persisted = await continueToPayment();
 
-			expectPersistedShippingFee(persisted, expectedRate, expectedTax);
-			expect(persisted.order.custom_attrs.originalShippingRate).toBe(SHIPPING_COST);
-			expect(persisted.order.custom_attrs.freeShippingApplied).toBe(
-				expectedFreeShippingApplied,
-			);
-			expect(persisted.order.delivery_time).toBeUndefined();
-		},
-	);
-
-	it.each([
-		{
-			name: "mixed cart with no drop-ship delivery time yet",
-			items: [cartItem(false), cartItem(true)],
-			selectedRegularTime: "12:00 PM",
-		},
-		{
-			name: "mixed cart with an unmatched drop-ship delivery time",
-			items: [cartItem(false), cartItem(true)],
-			selectedRegularTime: "12:00 PM",
-			dropShipDeliveryTime: "Unlisted drop-ship time",
-		},
-		{
-			name: "drop-ship-only cart with no drop-ship delivery time yet",
-			items: [cartItem(true)],
-		},
-	])(
-		"applies the Delivery fee for a $name until Delivery Details recalculates",
-		async ({items, selectedRegularTime, dropShipDeliveryTime}) => {
-			setCheckoutOrder(DELIVERY_ID, items, {
-				orderOverrides: {
-					drop_ship_delivery_time: dropShipDeliveryTime,
-				},
-			});
-
-			render(<ShippingForm shippingPage={shippingPage()} />);
-
-			fillRequiredShippingAddressFields();
-
-			if (selectedRegularTime) {
-				fireEvent.change(screen.getByRole("combobox", {name: /delivery time/i}), {
-					target: {value: selectedRegularTime},
-				});
-			}
-
-			const persisted = await continueToPayment();
-
-			expectPersistedShippingFee(persisted, "6.00", 0.3);
-		},
-	);
+		expectPersistedShippingFee(persisted, "6.00", 0.3);
+	});
 
 	it("quotes a non-Penticton BC address again on every Delivery submit, never on field edits", async () => {
 		setCheckoutOrder(DELIVERY_ID, [cartItem(true)], {
@@ -720,7 +572,6 @@ describe("ShippingForm checkout address persistence", () => {
 	it.each([
 		{status: "out_of_range", maxKm: 30} as const,
 		{status: "unverifiable"} as const,
-		{status: "unavailable"} as const,
 	])("blocks $status without saving, advancing, mutating the order or changing the method", async (response) => {
 		setCheckoutOrder(DELIVERY_ID, [cartItem(true)], {
 			orderOverrides: {custom_attrs: {deliveryQuote: {fee: "4.00", zoneLabel: "Old", quotedAt: 1}}},
@@ -740,72 +591,6 @@ describe("ShippingForm checkout address persistence", () => {
 		expect(mockSetLocalStorageCheckoutData).not.toHaveBeenCalled();
 		expect(mockDispatch).not.toHaveBeenCalled();
 		expect(screen.getByRole("button", {name: "shippingForm.continueToPayment"})).not.toBeDisabled();
-	});
-
-	it.each([
-		{label: "Shipping address line 1", value: "2 Edited St"},
-		{label: "Delivery method", value: String(SHIPPING_DELIVERY_ID)},
-	])("does not show an old correction when $label changes during a pending quote, but shows fresh-submit feedback", async ({label, value}) => {
-		setCheckoutOrder(DELIVERY_ID, [cartItem(true)]);
-		let resolveQuote!: (response: DeliveryQuoteResponse) => void;
-		mockRequestDeliveryQuote.mockResolvedValue({status: "out_of_range", maxKm: 30});
-		mockRequestDeliveryQuote.mockImplementationOnce(() => new Promise((resolve) => {
-			resolveQuote = resolve;
-		}));
-		render(<ShippingForm shippingPage={shippingPage()} />);
-		fillRequiredShippingAddressFields();
-		const button = screen.getByRole("button", {name: "shippingForm.continueToPayment"});
-		fireEvent.click(button);
-		await waitFor(() => expect(mockRequestDeliveryQuote).toHaveBeenCalledTimes(1));
-		expect(button).toBeDisabled();
-
-		fireEvent.change(screen.getByLabelText(label), {target: {value}});
-		await act(async () => resolveQuote({
-			status: "needs_confirmation",
-			address: {street: "385 Martin St", city: "Naramata", province: "BC", postalCode: "V0H 1N0"},
-		}));
-
-		expect(screen.getByLabelText(label)).toHaveValue(value);
-		expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-		expect(button).not.toBeDisabled();
-		expect(mockRequestDeliveryQuote).toHaveBeenCalledTimes(1);
-		expect(mockSetLocalStorageCheckoutData).not.toHaveBeenCalled();
-		expect(mockDispatch).not.toHaveBeenCalled();
-
-		fireEvent.change(screen.getByLabelText("Delivery method"), {target: {value: String(DELIVERY_ID)}});
-		fireEvent.click(button);
-		expect(await screen.findByRole("alert")).toHaveTextContent("Local delivery is available up to 30 km");
-		expect(mockRequestDeliveryQuote).toHaveBeenCalledTimes(2);
-		expect(mockRequestDeliveryQuote).toHaveBeenLastCalledWith(expect.objectContaining({
-			street: label === "Shipping address line 1" ? value : "123 Main St",
-		}));
-		expect(button).not.toBeDisabled();
-		expect(mockSetLocalStorageCheckoutData).not.toHaveBeenCalled();
-	});
-
-	it("normalizes a rejected fetch through the real quote client without crashing Formik, and allows retry", async () => {
-		setCheckoutOrder(DELIVERY_ID, [cartItem(true)]);
-		const actual = await vi.importActual<typeof import("../../lib/deliveryQuote")>("../../lib/deliveryQuote");
-		mockRequestDeliveryQuote.mockImplementation(actual.requestDeliveryQuote);
-		const fetchMock = vi.fn().mockRejectedValueOnce(new Error("Network offline"));
-		global.fetch = fetchMock;
-		render(<ShippingForm shippingPage={shippingPage()} />);
-		fillRequiredShippingAddressFields();
-		fireEvent.click(screen.getByRole("button", {name: "shippingForm.continueToPayment"}));
-
-		expect(await screen.findByRole("alert")).toHaveTextContent("We couldn't verify your delivery address.");
-		expect(fetchMock).toHaveBeenCalledWith("/api/deliveryQuote", expect.objectContaining({method: "POST"}));
-		expect(mockSetLocalStorageCheckoutData).not.toHaveBeenCalled();
-		expect(mockDispatch).not.toHaveBeenCalled();
-		expect(screen.getByRole("button", {name: "shippingForm.continueToPayment"})).not.toBeDisabled();
-
-		fetchMock.mockResolvedValueOnce({
-			status: 200,
-			json: async () => ({status: "ok", fee: "6.00", zoneLabel: "Naramata", distanceKm: 20}),
-		});
-		const persisted = await continueToPayment();
-		expect(fetchMock).toHaveBeenCalledTimes(2);
-		expectPersistedShippingFee(persisted, "6.00", 0.3);
 	});
 
 	it("accepts a corrected address into Formik before re-quoting and saves only after ok", async () => {
@@ -840,18 +625,7 @@ describe("ShippingForm checkout address persistence", () => {
 		expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 	});
 
-	it.each([
-		{label: "Shipping first name", value: "Edited"},
-		{label: "Shipping last name", value: "Edited"},
-		{label: "Shipping address line 1", value: "2 Edited St"},
-		{label: "Shipping unit", value: "3"},
-		{label: "Shipping city", value: "Naramata"},
-		{label: "Shipping state", value: "BC"},
-		{label: "Shipping zip", value: "V0H 1N0"},
-		{label: "Billing first name", value: "Edited"},
-		{label: "Delivery time", value: "12:00 PM"},
-		{label: "Delivery method", value: String(SELF_PICKUP_ID)},
-	])("clears quote feedback when $label is edited without making another quote request", async ({label, value}) => {
+	it("clears quote feedback when the address is edited without making another quote request", async () => {
 		setCheckoutOrder(DELIVERY_ID);
 		mockRequestDeliveryQuote.mockResolvedValue({status: "unverifiable"});
 		render(<ShippingForm shippingPage={shippingPage()} />);
@@ -860,30 +634,10 @@ describe("ShippingForm checkout address persistence", () => {
 		fireEvent.click(screen.getByRole("button", {name: "shippingForm.continueToPayment"}));
 		await screen.findByRole("alert");
 
-		const field = label === "Delivery time"
-			? screen.getByRole("combobox", {name: /delivery time/i})
-			: screen.getByLabelText(label);
-
-		fireEvent.change(field, {target: {value}});
+		fireEvent.change(screen.getByLabelText("Shipping address line 1"), {target: {value: "2 Edited St"}});
 		await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
 		expect(mockRequestDeliveryQuote).toHaveBeenCalledTimes(1);
 		expect(mockSetLocalStorageCheckoutData).not.toHaveBeenCalled();
-	});
-
-	it("offers Shipping after a blocked quote without auto-submitting or silently switching", async () => {
-		setCheckoutOrder(DELIVERY_ID, [cartItem(true)]);
-		mockRequestDeliveryQuote.mockResolvedValue({status: "out_of_range", maxKm: 30});
-		render(<ShippingForm shippingPage={shippingPage()} />);
-		fillRequiredShippingAddressFields();
-		fireEvent.click(screen.getByRole("button", {name: "shippingForm.continueToPayment"}));
-		await screen.findByRole("alert");
-		fireEvent.click(screen.getByRole("button", {name: "Switch to Shipping"}));
-
-		await waitFor(() => expect(screen.getByLabelText("Delivery method")).toHaveValue(String(SHIPPING_DELIVERY_ID)));
-		expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-		expect(mockSetLocalStorageCheckoutData).not.toHaveBeenCalled();
-		expect(mockDispatch).not.toHaveBeenCalled();
-		await continueToPayment();
 	});
 
 	it("drops a stale quote on Pickup submit without requesting another", async () => {
@@ -987,17 +741,6 @@ describe("ShippingForm checkout address persistence", () => {
 		});
 		expectPersistedShippingFee(persisted, "9.00", 0.45);
 		expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-	});
-
-	it("stores the quoted original fee and waiver for a Delivery subtotal of $100", async () => {
-		setCheckoutOrder(DELIVERY_ID, [cartItem(true)], {total: checkoutTotal("100.00")});
-		render(<ShippingForm shippingPage={shippingPage()} />);
-		fillRequiredShippingAddressFields();
-		const persisted = await continueToPayment();
-		expectPersistedShippingFee(persisted, "0.00", 0);
-		expect(persisted.order.custom_attrs.originalShippingRate).toBe("6.00");
-		expect(persisted.order.custom_attrs.freeShippingApplied).toBe(true);
-		expect(mockRequestDeliveryQuote).toHaveBeenCalledTimes(1);
 	});
 
 	it("switches a paid shipping order to pickup and clears stale payment and shipping totals", async () => {

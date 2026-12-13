@@ -1,6 +1,5 @@
 import React, {useEffect} from "react";
 import CheckoutLayout from "../layout/CheckoutLayout";
-import useInitCheckoutByCart from "../hooks/initCheckout";
 import Loading from "../components/Loading";
 import {useAppDispatch, useAppSelector} from "../hooks/redux";
 import {setCurrentStep, setStepWarning} from "../redux/reducers/app";
@@ -12,7 +11,7 @@ import {
 } from "../lib/checkoutGuards";
 
 export default function DeliveryDetailsPage() {
-	const {isInited} = useInitCheckoutByCart();
+	const isInited = useAppSelector((state) => state.app.isInited);
 	const {stepper, order} = useAppSelector((state) => state.app);
 	const dispatch = useAppDispatch();
 
