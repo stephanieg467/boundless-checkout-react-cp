@@ -21,5 +21,6 @@ declare module "merrco-payfirma-simple-pay-module" {
 
 	export default class PayfirmaIframeTransaction {
 		constructor(apiKey: string, containerId: string, options: PayfirmaOptions);
+		getPaymentToken(): Promise<{payment_token: string}>;
 	}
 }
