@@ -28,13 +28,11 @@ export const setLocalStorageCheckoutData = (data: ICheckoutData): void => {
 		localStorage.setItem("cc_checkout_data", JSON.stringify({...data, items: itemsWithThc}));
 	} catch (e) {
 		if (
-			(typeof e === "object" &&
-				e !== null &&
-				"name" in e &&
-				(e as {name: string}).name === "QuotaExceededError") ||
-			(e as {name: string}).name === "NS_ERROR_DOM_QUOTA_REACHED"
+			e instanceof DOMException &&
+			(e.name === "QuotaExceededError" ||
+				// Firefox specific
+				e.name === "NS_ERROR_DOM_QUOTA_REACHED")
 		) {
-			// Firefox specific
 			console.error("Error: LocalStorage quota exceeded!");
 			// Handle the error, e.g., by notifying the user or clearing old data
 		} else {
