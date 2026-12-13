@@ -1,6 +1,5 @@
 import {useEffect, useState} from "react";
 import CheckoutLayout from "../layout/CheckoutLayout";
-import useInitCheckoutByCart from "../hooks/initCheckout";
 import Loading from "../components/Loading";
 import {useAppDispatch, useAppSelector} from "../hooks/redux";
 import {ICheckoutShippingPageData, TAddressType} from "../types/shippingForm";
@@ -21,7 +20,7 @@ import {
 } from "../lib/checkoutGuards";
 
 const useInitShippingPage = () => {
-	const {isInited} = useInitCheckoutByCart();
+	const isInited = useAppSelector((state) => state.app.isInited);
 
 	const [shippingPage, setShippingPage] =
 		useState<null | ICheckoutShippingPageData>(null);

@@ -22,8 +22,6 @@ vi.mock("../hooks/redux", () => ({
 	useAppDispatch: () => mockDispatch,
 }));
 
-vi.mock("../hooks/initCheckout", () => ({default: () => ({isInited: true})}));
-
 vi.mock("../hooks/checkoutData", () => ({
 	getCheckoutData: () => mockCheckoutData,
 }));
@@ -58,11 +56,17 @@ const checkoutSteps = [
 	TCheckoutStep.paymentMethod,
 ];
 
+type PaymentPageAppState = {
+	order: ReturnType<typeof orderWith>;
+	stepper: ReturnType<typeof stepperWith>;
+	stepWarning: null;
+};
+
 const renderPaymentPage = (
-	appState: Record<string, unknown>,
-	checkoutData: unknown = {order: (appState as any).order},
+	appState: PaymentPageAppState,
+	checkoutData: {order: PaymentPageAppState["order"]} | null = {order: appState.order},
 ) => {
-	mockState = {app: appState};
+	mockState = {app: {isInited: true, ...appState}};
 	mockCheckoutData = checkoutData;
 
 	return render(<PaymentPage />);
