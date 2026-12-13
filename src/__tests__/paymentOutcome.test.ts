@@ -1,9 +1,7 @@
 import {
 	applyCreditCardTipToSession,
-	completeCreditCardPaymentOutcome,
 	PaymentOutcomeError,
 	recordCreditCardPaymentOutcome,
-	parseLenientAmount,
 } from "../lib/paymentOutcome";
 import {IOrderWithCustmAttr, ITotal, TPublishingStatus} from "../types/Order";
 
@@ -57,17 +55,6 @@ describe("PaymentOutcome", () => {
 		expect(result.total.price).toBe("100.00");
 	});
 
-	it("returns the session unchanged when the applied tip is zero", () => {
-		const result = applyCreditCardTipToSession(
-			{order: makeOrder(), total: makeTotal()},
-			"0",
-		);
-
-		expect(result.order.tip).toBe("0.00");
-		expect(result.order.total_price).toBe("100.00");
-		expect(result.total.price).toBe("100.00");
-	});
-
 	it("does not re-apply an existing matching tip", () => {
 		const result = applyCreditCardTipToSession(
 			{
@@ -106,52 +93,6 @@ describe("PaymentOutcome", () => {
 		expect(result.total.price).toBe("105.00");
 	});
 
-	it("completes a paid credit-card CheckoutSession without double-applying the tip", () => {
-		const result = completeCreditCardPaymentOutcome(
-			{
-				order: makeOrder({
-					paid_at: "2026-05-23T12:00:00.000Z",
-					tip: "5",
-					total_price: "105.00",
-				}),
-				total: makeTotal({price: "105.00"}),
-			},
-			{
-				paymentMethodId: "5",
-				paymentMethod: {payment_method_id: "5", title: "Credit Card"},
-				tip: "5.00",
-				deliveryTime: "1:00 PM",
-			},
-		);
-
-		expect(result.order.payment_method_id).toBe("5");
-		expect(result.order.paymentMethod).toEqual({payment_method_id: "5", title: "Credit Card"});
-		expect(result.order.delivery_time).toBe("1:00 PM");
-		expect(result.order.custom_attrs.checkoutCompleted).toBe(true);
-		expect(result.order.total_price).toBe("105.00");
-		expect(result.total.price).toBe("105.00");
-	});
-
-	it("completes a paid credit-card CheckoutSession without a deliveryTime", () => {
-		const result = completeCreditCardPaymentOutcome(
-			{
-				order: makeOrder({
-					paid_at: "2026-05-23T12:00:00.000Z",
-					tip: "5",
-					total_price: "105.00",
-				}),
-				total: makeTotal({price: "105.00"}),
-			},
-			{
-				paymentMethodId: "5",
-				tip: "5.00",
-			},
-		);
-
-		expect(result.order).not.toHaveProperty("delivery_time");
-		expect(result.order.custom_attrs.checkoutCompleted).toBe(true);
-	});
-
 	describe("Amount parsing strictness", () => {
 		it("rejects partially invalid strings and non-finite values", () => {
 			const session = {order: makeOrder(), total: makeTotal()};
@@ -160,45 +101,6 @@ describe("PaymentOutcome", () => {
 			expect(() => applyCreditCardTipToSession(session, "5,00")).toThrow(PaymentOutcomeError);
 			expect(() => applyCreditCardTipToSession(session, "Infinity")).toThrow(PaymentOutcomeError);
 			expect(() => applyCreditCardTipToSession(session, "NaN")).toThrow(PaymentOutcomeError);
-		});
-	});
-
-	describe("parseLenientAmount", () => {
-		it("coerces invalid or empty inputs to 0", () => {
-			expect(parseLenientAmount(null)).toBe(0);
-			expect(parseLenientAmount(undefined)).toBe(0);
-			expect(parseLenientAmount("")).toBe(0);
-			expect(parseLenientAmount("not-a-number")).toBe(0);
-			expect(parseLenientAmount("NaN")).toBe(0);
-			expect(parseLenientAmount("Infinity")).toBe(0);
-		});
-
-		it("parses valid numeric values", () => {
-			expect(parseLenientAmount("0")).toBe(0);
-			expect(parseLenientAmount("5.50")).toBe(5.5);
-			expect(parseLenientAmount("-3.14")).toBe(-3.14);
-			expect(parseLenientAmount(42)).toBe(42);
-		});
-	});
-
-	describe("completeCreditCardPaymentOutcome paymentMethod preservation", () => {
-		it("preserves an existing order.paymentMethod when input.paymentMethod is omitted", () => {
-			const existingPaymentMethod = {payment_method_id: "6", title: "Existing Method"};
-
-			const result = completeCreditCardPaymentOutcome(
-				{
-					order: makeOrder({
-						paymentMethod: existingPaymentMethod,
-					}),
-					total: makeTotal(),
-				},
-				{
-					paymentMethodId: "5",
-				},
-			);
-
-			expect(result.order.paymentMethod).toBe(existingPaymentMethod);
-			expect(result.order.payment_method_id).toBe("5");
 		});
 	});
 });

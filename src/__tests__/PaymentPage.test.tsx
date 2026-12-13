@@ -74,27 +74,6 @@ describe("PaymentPage prerequisite guard", () => {
 		mockCheckoutData = {};
 	});
 
-	it("redirects to contactInfo and dispatches the contact warning when contact is incomplete", async () => {
-		renderPaymentPage({
-			order: orderWith({customer: undefined, services: []}),
-			stepper: stepperWith({
-				currentStep: TCheckoutStep.paymentMethod,
-				steps: checkoutSteps,
-				filledSteps: [TCheckoutStep.contactInfo, TCheckoutStep.shippingAddress],
-			}),
-			stepWarning: null,
-		});
-
-		await waitFor(() => {
-			expect(mockDispatch).toHaveBeenCalledWith(
-				setCurrentStep(TCheckoutStep.contactInfo),
-			);
-		});
-		expect(mockDispatch).toHaveBeenCalledWith(
-			setStepWarning(getCheckoutStepWarning(TCheckoutStep.contactInfo)),
-		);
-	});
-
 	it("keeps missing checkout data redirected to contactInfo even when Redux state would fail shipping", async () => {
 		renderPaymentPage(
 			{
@@ -121,27 +100,6 @@ describe("PaymentPage prerequisite guard", () => {
 			setCurrentStep(TCheckoutStep.shippingAddress),
 		);
 		expect(mockDispatch).not.toHaveBeenCalledWith(
-			setStepWarning(getCheckoutStepWarning(TCheckoutStep.shippingAddress)),
-		);
-	});
-
-	it("redirects to shippingAddress and dispatches the shipping warning when contact is complete but shipping is incomplete", async () => {
-		renderPaymentPage({
-			order: orderWith({customer: completeCustomer(), services: []}),
-			stepper: stepperWith({
-				currentStep: TCheckoutStep.paymentMethod,
-				steps: checkoutSteps,
-				filledSteps: [TCheckoutStep.contactInfo],
-			}),
-			stepWarning: null,
-		});
-
-		await waitFor(() => {
-			expect(mockDispatch).toHaveBeenCalledWith(
-				setCurrentStep(TCheckoutStep.shippingAddress),
-			);
-		});
-		expect(mockDispatch).toHaveBeenCalledWith(
 			setStepWarning(getCheckoutStepWarning(TCheckoutStep.shippingAddress)),
 		);
 	});

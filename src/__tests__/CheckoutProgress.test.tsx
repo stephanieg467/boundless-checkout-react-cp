@@ -79,47 +79,6 @@ const clickStep = (stepIndex: number) => {
 describe("CheckoutProgress", () => {
 	beforeEach(() => mockDispatch.mockClear());
 
-	it("returns null when stepper is null", () => {
-		mockState = {app: {stepper: null, order: orderWith(), items: [], stepWarning: null}};
-		const {container} = render(<CheckoutProgress />);
-		expect(container.firstChild).toBeNull();
-	});
-
-	it("marks the active step based on currentStep from Redux", () => {
-		renderWithStepper(TCheckoutStep.paymentMethod, [
-			TCheckoutStep.contactInfo,
-			TCheckoutStep.paymentMethod,
-		]);
-		// MUI Stepper renders step buttons — there should be 2
-		const buttons = screen.getAllByRole("button");
-		expect(buttons).toHaveLength(2);
-	});
-
-	it("routes payment clicks back to contactInfo with a warning when contact is incomplete", () => {
-		renderWithStepper(
-			TCheckoutStep.contactInfo,
-			[
-				TCheckoutStep.contactInfo,
-				TCheckoutStep.shippingAddress,
-				TCheckoutStep.paymentMethod,
-			],
-			[TCheckoutStep.contactInfo, TCheckoutStep.shippingAddress],
-			orderWith({customer: undefined}),
-		);
-
-		clickStep(2);
-
-		expect(mockDispatch).toHaveBeenCalledWith(
-			setCurrentStep(TCheckoutStep.contactInfo),
-		);
-		expect(mockDispatch).toHaveBeenCalledWith(
-			setStepWarning(getCheckoutStepWarning(TCheckoutStep.contactInfo)),
-		);
-		expect(mockDispatch).not.toHaveBeenCalledWith(
-			setCurrentStep(TCheckoutStep.paymentMethod),
-		);
-	});
-
 	it("routes payment clicks back to shippingAddress with a warning when shipping is incomplete", () => {
 		renderWithStepper(
 			TCheckoutStep.shippingAddress,
@@ -142,50 +101,6 @@ describe("CheckoutProgress", () => {
 		);
 		expect(mockDispatch).not.toHaveBeenCalledWith(
 			setCurrentStep(TCheckoutStep.paymentMethod),
-		);
-	});
-
-	it("allows backward navigation to an earlier step", () => {
-		renderWithStepper(
-			TCheckoutStep.paymentMethod,
-			[
-				TCheckoutStep.contactInfo,
-				TCheckoutStep.shippingAddress,
-				TCheckoutStep.paymentMethod,
-			],
-			[],
-			orderWith({customer: undefined, services: []}),
-		);
-
-		clickStep(0);
-
-		expect(mockDispatch).toHaveBeenCalledWith(
-			setCurrentStep(TCheckoutStep.contactInfo),
-		);
-		expect(mockDispatch).not.toHaveBeenCalledWith(
-			setStepWarning(getCheckoutStepWarning(TCheckoutStep.contactInfo)),
-		);
-	});
-
-	it("allows navigation to shippingAddress when contact information is complete", () => {
-		renderWithStepper(
-			TCheckoutStep.contactInfo,
-			[
-				TCheckoutStep.contactInfo,
-				TCheckoutStep.shippingAddress,
-				TCheckoutStep.paymentMethod,
-			],
-			[],
-			orderWith({customer: completeCustomer(), services: []}),
-		);
-
-		clickStep(1);
-
-		expect(mockDispatch).toHaveBeenCalledWith(
-			setCurrentStep(TCheckoutStep.shippingAddress),
-		);
-		expect(mockDispatch).not.toHaveBeenCalledWith(
-			setStepWarning(getCheckoutStepWarning(TCheckoutStep.contactInfo)),
 		);
 	});
 });

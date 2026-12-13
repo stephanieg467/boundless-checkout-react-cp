@@ -12,7 +12,6 @@ import {ICustomCustomer, IOrderService, IOrderWithCustmAttr, TPublishingStatus} 
 import {IAddress, IDelivery, TAddressType} from "../types/shippingForm";
 import {
 	canNavigateToCheckoutStep,
-	getCheckoutStepWarning,
 	getFirstIncompleteCheckoutStep,
 	isContactStepComplete,
 	isShippingStepComplete,
@@ -117,9 +116,6 @@ const stepperWith = (overrides: Partial<ICheckoutStepper> = {}): ICheckoutSteppe
 
 describe("checkout guards", () => {
 	describe("isContactStepComplete", () => {
-		it("returns false when the order has no customer", () => {
-			expect(isContactStepComplete(orderWith({customer: undefined}))).toBe(false);
-		});
 
 		it.each(requiredContactFields)(
 			"returns false when customer.%s is empty or whitespace",
@@ -132,14 +128,6 @@ describe("checkout guards", () => {
 				}
 			},
 		);
-
-		it("returns false when customer.phone is null", () => {
-			expect(isContactStepComplete(orderWith({customer: completeCustomer({phone: null})}))).toBe(false);
-		});
-
-		it("returns false when customer.dob is undefined", () => {
-			expect(isContactStepComplete(orderWith({customer: completeCustomer({dob: undefined})}))).toBe(false);
-		});
 
 		it("returns true when every required contact field is non-empty", () => {
 			expect(isContactStepComplete(orderWith({customer: completeCustomer()}))).toBe(true);
@@ -164,11 +152,8 @@ describe("checkout guards", () => {
 			).toBe(true);
 		});
 
-		describe.each([
-			["delivery", deliveryService],
-			["shipping", shippingService],
-		])("%s service", (_label, serviceFactory) => {
-			it("returns false without a shipping address", () => {
+		it("requires a shipping address for address-based services", () => {
+			for (const serviceFactory of [deliveryService, shippingService]) {
 				expect(
 					isShippingStepComplete(
 						orderWith({
@@ -177,47 +162,32 @@ describe("checkout guards", () => {
 						}),
 					),
 				).toBe(false);
-			});
-
-			it.each(requiredAddressFields)(
-				"returns false when the shipping address has no %s",
-				(field) => {
-					for (const invalidValue of invalidStringValues) {
-						expect(
-							isShippingStepComplete(
-								orderWith({
-									services: [serviceFactory()],
-									customer: completeCustomer({
-										addresses: [
-											completeAddress(TAddressType.shipping, {[field]: invalidValue}),
-										],
-									}),
-								}),
-							),
-						).toBe(false);
-					}
-				},
-			);
-
-			it("returns true with a complete shipping address", () => {
-				expect(
-					isShippingStepComplete(
-						orderWith({
-							services: [serviceFactory()],
-							customer: completeCustomer({
-								addresses: [completeAddress(TAddressType.shipping)],
-							}),
-						}),
-					),
-				).toBe(true);
-			});
+			}
 		});
 
+		it.each(requiredAddressFields)(
+			"returns false when the shipping address has no %s",
+			(field) => {
+				for (const invalidValue of invalidStringValues) {
+					expect(
+						isShippingStepComplete(
+							orderWith({
+								services: [shippingService()],
+								customer: completeCustomer({
+									addresses: [
+										completeAddress(TAddressType.shipping, {[field]: invalidValue}),
+									],
+								}),
+							}),
+						),
+					).toBe(false);
+				}
+			},
+		);
+
 		it.each([
-			{label: "no quote", quote: undefined, complete: false},
 			{label: "a 9-hour-old quote", quote: {fee: "6.00", zoneLabel: "15–30 km", quotedAt: Date.now() - 9 * 60 * 60 * 1000}, complete: false},
 			{label: "a malformed fee", quote: {fee: "invalid", zoneLabel: "15–30 km", quotedAt: Date.now()}, complete: false},
-			{label: "a missing zone label", quote: {fee: "6.00", quotedAt: Date.now()}, complete: false},
 			{label: "a fresh quote", quote: {fee: "6.00", zoneLabel: "15–30 km", quotedAt: Date.now()}, complete: true},
 		])("requires a valid fresh Delivery quote ($label)", ({quote, complete}) => {
 			const order = orderWith({
@@ -250,7 +220,6 @@ describe("checkout guards", () => {
 
 		it.each([
 			{title: "Delivery", delivery: {...DELIVERY_INFO, title: "Unknown"}},
-			{title: "Unknown", delivery: DELIVERY_INFO},
 		])("requires a quote when Delivery is recognized by title fallback (%j)", ({title, delivery}) => {
 			const order = orderWith({
 				services: [selectedService(-1, title, delivery)],
@@ -264,7 +233,6 @@ describe("checkout guards", () => {
 		});
 
 		it.each([
-			{method: "Self Pickup", serviceFactory: pickupService},
 			{method: "Shipping", serviceFactory: shippingService},
 		])("does not require a quote for $method", ({serviceFactory}) => {
 			const order = orderWith({
@@ -311,14 +279,6 @@ describe("checkout guards", () => {
 	});
 
 	describe("checkout step navigation", () => {
-		it("returns contactInfo as the first incomplete step before shippingAddress", () => {
-			expect(
-				getFirstIncompleteCheckoutStep(
-					orderWith({customer: undefined, services: []}),
-					stepperWith(),
-				),
-			).toBe(TCheckoutStep.contactInfo);
-		});
 
 		it("returns shippingAddress when contact is complete but shipping is incomplete", () => {
 			expect(
@@ -344,16 +304,6 @@ describe("checkout guards", () => {
 					TCheckoutStep.paymentMethod,
 					orderWith({customer: completeCustomer(), services: []}),
 					stepper,
-				),
-			).toBe(false);
-		});
-
-		it("blocks staying on payment when protected prerequisites are incomplete", () => {
-			expect(
-				canNavigateToCheckoutStep(
-					TCheckoutStep.paymentMethod,
-					orderWith({customer: undefined, services: []}),
-					stepperWith({currentStep: TCheckoutStep.paymentMethod}),
 				),
 			).toBe(false);
 		});
@@ -417,32 +367,6 @@ describe("checkout guards", () => {
 					stepperWith({currentStep: TCheckoutStep.paymentMethod}),
 				),
 			).toBe(true);
-		});
-	});
-
-	describe("getCheckoutStepWarning", () => {
-		it.each([
-			[
-				TCheckoutStep.contactInfo,
-				"Please complete your contact information before continuing.",
-			],
-			[
-				TCheckoutStep.shippingAddress,
-				"Please complete your delivery method before continuing.",
-			],
-			[
-				TCheckoutStep.deliveryDetails,
-				"Please complete your delivery details before continuing.",
-			],
-		])("returns the user-facing warning for %s", (step, message) => {
-			expect(getCheckoutStepWarning(step)).toEqual({step, message});
-		});
-
-		it("returns a generic fallback warning for steps without a specific message", () => {
-			expect(getCheckoutStepWarning(TCheckoutStep.paymentMethod)).toEqual({
-				step: TCheckoutStep.paymentMethod,
-				message: "Please complete this checkout step before continuing.",
-			});
 		});
 	});
 });

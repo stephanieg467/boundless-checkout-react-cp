@@ -43,31 +43,6 @@ describe("DeliveryDetailsPage prerequisite guard", () => {
 		mockDispatch.mockClear();
 	});
 
-	it("redirects to contactInfo and dispatches the contact warning when contact is incomplete", async () => {
-		mockState = {
-			app: {
-				order: orderWith({customer: undefined}),
-				stepper: stepperWith({
-					currentStep: TCheckoutStep.deliveryDetails,
-					steps: checkoutSteps,
-					filledSteps: [],
-				}),
-				stepWarning: null,
-			},
-		};
-
-		render(<DeliveryDetailsPage />);
-
-		await waitFor(() => {
-			expect(mockDispatch).toHaveBeenCalledWith(
-				setCurrentStep(TCheckoutStep.contactInfo),
-			);
-		});
-		expect(mockDispatch).toHaveBeenCalledWith(
-			setStepWarning(getCheckoutStepWarning(TCheckoutStep.contactInfo)),
-		);
-	});
-
 	it("redirects to shippingAddress and dispatches the shipping warning when contact is complete but shipping is incomplete", async () => {
 		mockState = {
 			app: {

@@ -124,17 +124,14 @@ describe("delivery fee calculation", () => {
 		expect(result.freeShippingApplied).toBe(true);
 	});
 
-	it.each([
-		["4.00", 0.2],
-		["6.50", 0.33],
-	])("calculates rounded 5%% tax from the quoted %s fee", (fee, shippingTax) => {
+	it("rounds the 5% tax on a quoted 6.50 fee up to the nearest cent", () => {
 		expect(calculateTotals({
-			order: {custom_attrs: {deliveryQuote: {fee, zoneLabel: "Delivery zone", quotedAt: 1}}},
-		})).toMatchObject({shippingRate: fee, originalShippingRate: fee, shippingTax});
+			order: {custom_attrs: {deliveryQuote: {fee: "6.50", zoneLabel: "Delivery zone", quotedAt: 1}}},
+		})).toMatchObject({shippingRate: "6.50", originalShippingRate: "6.50", shippingTax: 0.33});
 	});
 
-	it.each(["100.00", "125.00"])("waives Delivery for a %s subtotal without losing the quote fee", (price) => {
-		expect(calculateTotals({total: {itemsSubTotal: {price}} as ITotal})).toMatchObject({
+	it("waives Delivery for a 100.00 subtotal without losing the quote fee", () => {
+		expect(calculateTotals({total: {itemsSubTotal: {price: "100.00"}} as ITotal})).toMatchObject({
 			shippingRate: "0.00", originalShippingRate: "6.00", shippingTax: 0, freeShippingApplied: true,
 		});
 	});

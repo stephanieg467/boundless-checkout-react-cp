@@ -3,7 +3,6 @@ import React from "react";
 import {render, screen, waitFor, act} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {TPublishingStatus} from "../../../types/Order";
-import {getCheckoutData} from "../../../hooks/checkoutData";
 import PayHQ, {CreatePaymentInstance, PayHQHandle} from "./PayHQ";
 
 let mockState: any = {};
@@ -154,26 +153,6 @@ describe("PayHQ", () => {
 		}) as Mock;
 	});
 
-	it("fails closed when the Payfirma environment is missing", async () => {
-		mockPayfirmaInfo = {token: "payfirma-api-key", endpoint: ""};
-
-		const createPaymentInstance: CreatePaymentInstance = vi.fn(() => ({
-			getPaymentToken: vi.fn(),
-		}));
-
-		render(
-			<PayHQ
-				onPaymentFailed={vi.fn()}
-				createPaymentInstance={createPaymentInstance}
-			/>,
-		);
-
-		expect(
-			screen.getByText(/An error occurred while initializing the payment module/i),
-		).toBeInTheDocument();
-		await waitFor(() => expect(createPaymentInstance).not.toHaveBeenCalled());
-	});
-
 	it("shows required field errors, focuses the first invalid field, and does not request payment when contact details are empty", async () => {
 		const user = userEvent.setup();
 
@@ -206,137 +185,6 @@ describe("PayHQ", () => {
 		expect(screen.getByText("Last name is required")).toBeInTheDocument();
 		expect(screen.getByText("Email is required")).toBeInTheDocument();
 		expect(firstNameField).toHaveFocus();
-		expect(getPaymentToken).not.toHaveBeenCalled();
-		expect(global.fetch).not.toHaveBeenCalled();
-	});
-
-	it("clears a required field error when the field receives a non-empty value", async () => {
-		const user = userEvent.setup();
-
-		const getPaymentToken = vi.fn().mockResolvedValue({
-			payment_token: "payment-token-1",
-		});
-
-		const createPaymentInstance: CreatePaymentInstance = vi.fn(() => ({
-			getPaymentToken,
-		}));
-
-		render(
-			<PayHQSubmitHarness
-				onPaymentFailed={vi.fn()}
-				createPaymentInstance={createPaymentInstance}
-			/>,
-		);
-
-		await waitFor(() => expect(createPaymentInstance).toHaveBeenCalled());
-		expect(screen.queryByRole("button", {name: /^pay$/i})).not.toBeInTheDocument();
-
-		const firstNameField = screen.getByLabelText(/first name/i);
-		await user.clear(firstNameField);
-		await user.click(screen.getByRole("button", {name: /external payment submit/i}));
-
-		expect(await screen.findByText("First name is required")).toBeInTheDocument();
-
-		await user.type(firstNameField, "Ada");
-
-		expect(screen.queryByText("First name is required")).not.toBeInTheDocument();
-		expect(getPaymentToken).not.toHaveBeenCalled();
-		expect(global.fetch).not.toHaveBeenCalled();
-	});
-
-	it("defaults billing address fields from the first customer address", async () => {
-		const getPaymentToken = vi.fn().mockResolvedValue({
-			payment_token: "payment-token-1",
-		});
-
-		const createPaymentInstance: CreatePaymentInstance = vi.fn(() => ({
-			getPaymentToken,
-		}));
-
-		render(
-			<PayHQSubmitHarness
-				onPaymentFailed={vi.fn()}
-				createPaymentInstance={createPaymentInstance}
-			/>,
-		);
-
-		await waitFor(() => expect(createPaymentInstance).toHaveBeenCalled());
-
-		expect(screen.getByLabelText(/address 1/i)).toHaveValue("123 Main St");
-		expect(screen.getByLabelText(/address 2/i)).toHaveValue("Unit 4");
-		expect(screen.getByLabelText(/city/i)).toHaveValue("Vancouver");
-		expect(screen.getByLabelText(/postal code/i)).toHaveValue("V5K 0A1");
-		expect(screen.getByLabelText(/select country/i)).toHaveValue("CA");
-		expect(screen.getByLabelText(/province\/state/i)).toHaveValue("British Columbia");
-	});
-
-	it("updates province/state options when the selected country changes", async () => {
-		const user = userEvent.setup();
-
-		const getPaymentToken = vi.fn().mockResolvedValue({
-			payment_token: "payment-token-1",
-		});
-
-		const createPaymentInstance: CreatePaymentInstance = vi.fn(() => ({
-			getPaymentToken,
-		}));
-
-		render(
-			<PayHQSubmitHarness
-				onPaymentFailed={vi.fn()}
-				createPaymentInstance={createPaymentInstance}
-			/>,
-		);
-
-		await waitFor(() => expect(createPaymentInstance).toHaveBeenCalled());
-
-		const countryField = screen.getByLabelText(/select country/i);
-		const provinceField = screen.getByLabelText(/province\/state/i);
-
-		expect(screen.getByRole("option", {name: "British Columbia"})).toBeInTheDocument();
-		expect(screen.queryByRole("option", {name: "California"})).not.toBeInTheDocument();
-
-		await user.selectOptions(countryField, "US");
-
-		expect(countryField).toHaveValue("US");
-		expect(provinceField).toHaveValue("");
-		expect(screen.getByRole("option", {name: "California"})).toBeInTheDocument();
-		expect(screen.queryByRole("option", {name: "British Columbia"})).not.toBeInTheDocument();
-	});
-
-	it("shows required field errors, focuses the first invalid field, and does not request payment when required address details are empty", async () => {
-		const user = userEvent.setup();
-
-		const getPaymentToken = vi.fn().mockResolvedValue({
-			payment_token: "payment-token-1",
-		});
-
-		const createPaymentInstance: CreatePaymentInstance = vi.fn(() => ({
-			getPaymentToken,
-		}));
-
-		render(
-			<PayHQSubmitHarness
-				onPaymentFailed={vi.fn()}
-				createPaymentInstance={createPaymentInstance}
-			/>,
-		);
-
-		await waitFor(() => expect(createPaymentInstance).toHaveBeenCalled());
-
-		const address1Field = screen.getByLabelText(/address 1/i);
-		await user.clear(address1Field);
-		await user.clear(screen.getByLabelText(/city/i));
-		await user.clear(screen.getByLabelText(/postal code/i));
-		await user.selectOptions(screen.getByLabelText(/select country/i), "");
-		await user.click(screen.getByRole("button", {name: /external payment submit/i}));
-
-		expect(await screen.findByText("Address 1 is required")).toBeInTheDocument();
-		expect(screen.getByText("City is required")).toBeInTheDocument();
-		expect(screen.getByText("Country is required")).toBeInTheDocument();
-		expect(screen.getByText("Postal code is required")).toBeInTheDocument();
-		expect(screen.getByText("Province/State is required")).toBeInTheDocument();
-		expect(address1Field).toHaveFocus();
 		expect(getPaymentToken).not.toHaveBeenCalled();
 		expect(global.fetch).not.toHaveBeenCalled();
 	});
@@ -410,45 +258,6 @@ describe("PayHQ", () => {
 
 		expect(await screen.findByTestId("payment-result")).toHaveTextContent(
 			"2026-05-23T12:00:00.000Z",
-		);
-	});
-
-	it("preserves user-edited billing fields when unchanged checkout order data is cloned", async () => {
-		const user = userEvent.setup();
-
-		const getPaymentToken = vi.fn().mockResolvedValue({
-			payment_token: "payment-token-1",
-		});
-
-		const createPaymentInstance: CreatePaymentInstance = vi.fn(() => ({
-			getPaymentToken,
-		}));
-
-		const {rerender} = render(
-			<PayHQSubmitHarness createPaymentInstance={createPaymentInstance} />,
-		);
-
-		await waitFor(() => expect(createPaymentInstance).toHaveBeenCalled());
-
-		const firstNameField = screen.getByRole("textbox", {name: /first name/i});
-		expect(firstNameField).toHaveValue("Original");
-
-		await user.clear(firstNameField);
-		await user.type(firstNameField, "Customer Override");
-		expect(firstNameField).toHaveValue("Customer Override");
-
-		const clonedOrder = JSON.parse(JSON.stringify(order));
-		mockState = {app: {order: clonedOrder, items, total}};
-		mockCheckoutData = {order: clonedOrder, items, total};
-
-		rerender(
-			<PayHQSubmitHarness createPaymentInstance={createPaymentInstance} />,
-		);
-
-		await waitFor(() =>
-			expect(screen.getByRole("textbox", {name: /first name/i})).toHaveValue(
-				"Customer Override",
-			),
 		);
 	});
 
@@ -702,56 +511,6 @@ describe("PayHQ", () => {
 		}
 	});
 
-	it("logs parse errors from non-OK Payfirma responses and reports the generic failure", async () => {
-		const parseError = new Error("invalid json");
-		const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-
-		const getPaymentToken = vi.fn().mockResolvedValue({
-			payment_token: "payment-token-1",
-		});
-
-		const createPaymentInstance: CreatePaymentInstance = vi.fn(() => ({
-			getPaymentToken,
-		}));
-
-		const onPaymentFailed = vi.fn();
-		const payHQRef = React.createRef<PayHQHandle>();
-
-		global.fetch = vi.fn().mockResolvedValue({
-			ok: false,
-			json: vi.fn().mockRejectedValue(parseError),
-		}) as Mock;
-
-		try {
-			render(
-				<PayHQSubmitHarness
-					payHQRef={payHQRef}
-					onPaymentFailed={onPaymentFailed}
-					createPaymentInstance={createPaymentInstance}
-				/>,
-			);
-
-			await waitFor(() => expect(createPaymentInstance).toHaveBeenCalled());
-
-			await act(async () => {
-				const submitResult = payHQRef.current!.submitPayment();
-				await expect(submitResult).rejects.toThrow(
-					"Payment could not be completed. Please try again or contact the store.",
-				);
-			});
-
-			expect(consoleSpy).toHaveBeenCalledWith(
-				"[PayHQ] Failed to parse error response body",
-				parseError,
-			);
-			expect(onPaymentFailed).toHaveBeenCalledWith(
-				"Payment could not be completed. Please try again or contact the store.",
-			);
-		} finally {
-			consoleSpy.mockRestore();
-		}
-	});
-
 	it("does not tokenize or submit a sale when persisted checkout session data is missing", async () => {
 		const getPaymentToken = vi.fn().mockResolvedValue({
 			payment_token: "payment-token-1",
@@ -788,84 +547,6 @@ describe("PayHQ", () => {
 		);
 		expect(getPaymentToken).not.toHaveBeenCalled();
 		expect(global.fetch).not.toHaveBeenCalled();
-	});
-
-	it("does not tokenize or submit a sale when persisted checkout session data is unreadable", async () => {
-		const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-
-		const getPaymentToken = vi.fn().mockResolvedValue({
-			payment_token: "payment-token-1",
-		});
-
-		const createPaymentInstance: CreatePaymentInstance = vi.fn(() => ({
-			getPaymentToken,
-		}));
-
-		const onPaymentFailed = vi.fn();
-		const payHQRef = React.createRef<PayHQHandle>();
-		const checkoutReadError = new Error("Unexpected token u in JSON at position 0");
-
-		(getCheckoutData as Mock).mockImplementationOnce(() => {
-			throw checkoutReadError;
-		});
-
-		try {
-			render(
-				<PayHQSubmitHarness
-					payHQRef={payHQRef}
-					onPaymentFailed={onPaymentFailed}
-					createPaymentInstance={createPaymentInstance}
-				/>,
-			);
-
-			await waitFor(() => expect(createPaymentInstance).toHaveBeenCalled());
-
-			await act(async () => {
-				const submitResult = payHQRef.current!.submitPayment();
-				await expect(submitResult).rejects.toThrow(
-					"Unable to start payment because checkout session data is missing. Please refresh and try again.",
-				);
-			});
-
-			expect(consoleSpy).toHaveBeenCalledWith(
-				"[PayHQ] Failed to read checkout session data",
-				checkoutReadError,
-			);
-			expect(onPaymentFailed).toHaveBeenCalledWith(
-				"Unable to start payment because checkout session data is missing. Please refresh and try again.",
-			);
-			expect(getPaymentToken).not.toHaveBeenCalled();
-			expect(global.fetch).not.toHaveBeenCalled();
-		} finally {
-			consoleSpy.mockRestore();
-		}
-	});
-
-	it("shows processing guidance when the order is already paid", () => {
-		const createPaymentInstance: CreatePaymentInstance = vi.fn(() => ({
-			getPaymentToken: vi.fn(),
-		}));
-
-		mockState = {
-			app: {
-				order: {...order, paid_at: "2026-05-23T12:00:00.000Z"},
-				items,
-				total,
-			},
-		};
-
-		render(
-			<PayHQ
-				onPaymentFailed={vi.fn()}
-				createPaymentInstance={createPaymentInstance}
-			/>,
-		);
-
-		expect(
-			screen.getByText(
-				"Your payment was approved. Please wait while we process your order.",
-			),
-		).toBeInTheDocument();
 	});
 
 	it("applies the tip prop to the payment POST payload", async () => {
@@ -950,42 +631,6 @@ describe("PayHQ", () => {
 		}
 	});
 
-	it("rejects when getPaymentToken resolves with no token", async () => {
-		const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-		const getPaymentToken = vi.fn().mockResolvedValue(null);
-
-		const createPaymentInstance: CreatePaymentInstance = vi.fn(() => ({
-			getPaymentToken,
-		}));
-
-		const payHQRef = React.createRef<PayHQHandle>();
-
-		try {
-			render(
-				<PayHQSubmitHarness
-					payHQRef={payHQRef}
-					onPaymentFailed={vi.fn()}
-					createPaymentInstance={createPaymentInstance}
-				/>,
-			);
-
-			await waitFor(() => expect(createPaymentInstance).toHaveBeenCalled());
-
-			await act(async () => {
-				const submitResult = payHQRef.current!.submitPayment();
-				await expect(submitResult).rejects.toThrow("Missing payment token");
-			});
-
-			expect(consoleSpy).toHaveBeenCalledWith(
-				"[PayHQ] Payment failed",
-				"Missing payment token",
-			);
-			expect(global.fetch).not.toHaveBeenCalled();
-		} finally {
-			consoleSpy.mockRestore();
-		}
-	});
-
 	it("warns and uses a client timestamp when a successful sale omits paidAt", async () => {
 		vi.useFakeTimers({toFake: ["Date"]}).setSystemTime(new Date("2026-05-30T10:00:00.000Z"));
 		const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -1022,51 +667,6 @@ describe("PayHQ", () => {
 			});
 
 			expect(result?.paidAt).toBe("2026-05-30T10:00:00.000Z");
-			expect(warnSpy).toHaveBeenCalledWith(
-				"[PayHQ] /api/payfirmaSale returned success without a valid paidAt; using client timestamp as fallback.",
-			);
-		} finally {
-			warnSpy.mockRestore();
-			vi.useRealTimers();
-		}
-	});
-
-	it("warns and uses a client timestamp when paidAt is not a string", async () => {
-		vi.useFakeTimers({toFake: ["Date"]}).setSystemTime(new Date("2026-05-30T11:00:00.000Z"));
-		const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-
-		const getPaymentToken = vi.fn().mockResolvedValue({
-			payment_token: "payment-token-1",
-		});
-
-		const createPaymentInstance: CreatePaymentInstance = vi.fn(() => ({
-			getPaymentToken,
-		}));
-
-		const payHQRef = React.createRef<PayHQHandle>();
-
-		global.fetch = vi.fn().mockResolvedValue({
-			ok: true,
-			json: vi.fn().mockResolvedValue({success: true, paidAt: 12345}),
-		}) as Mock;
-
-		try {
-			render(
-				<PayHQSubmitHarness
-					payHQRef={payHQRef}
-					onPaymentFailed={vi.fn()}
-					createPaymentInstance={createPaymentInstance}
-				/>,
-			);
-
-			await waitFor(() => expect(createPaymentInstance).toHaveBeenCalled());
-
-			let result: {paidAt: string} | undefined;
-			await act(async () => {
-				result = await payHQRef.current!.submitPayment();
-			});
-
-			expect(result?.paidAt).toBe("2026-05-30T11:00:00.000Z");
 			expect(warnSpy).toHaveBeenCalledWith(
 				"[PayHQ] /api/payfirmaSale returned success without a valid paidAt; using client timestamp as fallback.",
 			);

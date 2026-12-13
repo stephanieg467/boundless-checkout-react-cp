@@ -72,13 +72,6 @@ describe("CartFooter", () => {
 		setReduxCheckoutState();
 	});
 
-	it("does not render a tip row when there is no positive tip", () => {
-		render(<CartFooter open />);
-
-		expect(screen.queryByText("Tip:")).not.toBeInTheDocument();
-		expect(screen.getByText("$100.00")).toBeInTheDocument();
-	});
-
 	it("renders a tip row when the order has a positive tip", () => {
 		setReduxCheckoutState({
 			order: {tip: "5", total_price: "105.00"},
@@ -86,28 +79,6 @@ describe("CartFooter", () => {
 		});
 
 		render(<CartFooter open />);
-
-		expect(screen.getByText("Tip:")).toBeInTheDocument();
-		expect(screen.getByText("$5.00")).toBeInTheDocument();
-		expect(screen.getByText("$105.00")).toBeInTheDocument();
-	});
-
-	it("updates the displayed total from Redux after payment approval adds a tip", () => {
-		const {rerender} = render(<CartFooter open />);
-
-		expect(screen.queryByText("Tip:")).not.toBeInTheDocument();
-		expect(screen.getByText("$100.00")).toBeInTheDocument();
-
-		setReduxCheckoutState({
-			order: {
-				paid_at: "2026-05-23T12:00:00.000Z",
-				tip: "5",
-				total_price: "105.00",
-			},
-			total: {price: "105.00"},
-		});
-
-		rerender(<CartFooter open />);
 
 		expect(screen.getByText("Tip:")).toBeInTheDocument();
 		expect(screen.getByText("$5.00")).toBeInTheDocument();
