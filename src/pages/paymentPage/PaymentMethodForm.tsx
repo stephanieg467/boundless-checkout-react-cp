@@ -369,7 +369,7 @@ const getFormInitialValues = (
 			: order?.payment_method_id
 				? order.payment_method_id
 				: paymentMethods[0]?.payment_method_id || undefined,
-		tip: order?.tip !== "0.00" ? order?.tip : "",
+		tip: order?.tip !== "0.00" ? (order?.tip ?? "") : "",
 	};
 
 	return initialValues;
