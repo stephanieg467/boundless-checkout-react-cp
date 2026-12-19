@@ -14,6 +14,8 @@ export interface DeliveryTimeOption {
 
 export const ASAP_DELIVERY_LABEL = "ASAP";
 
+const SLOT_CUTOFF_MINUTES = 15;
+
 // Helper functions for dynamic delivery times
 
 type TimeWindow = {
@@ -282,7 +284,7 @@ const calculateSlotsForDate = (
 		let slotStart = window.start;
 
 		while (slotStart + 1 <= window.end) {
-			if (slotStart + 0.5 > currentTime) {
+			if (slotStart + SLOT_CUTOFF_MINUTES / 60 > currentTime) {
 				let slotEnd = slotStart + 1;
 
 				// Lengthen the last delivery window by up to 30 min if it matches window.end

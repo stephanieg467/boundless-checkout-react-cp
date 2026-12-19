@@ -49,6 +49,52 @@ describe("addBusinessDays", () => {
 	});
 });
 
+describe("getDynamicDeliveryTimes slot cutoff", () => {
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it("offers a regular slot at :14 and removes it at :15 after its start", () => {
+		const slots: DeliveryTimeSlot[] = [
+			{days: ["Monday"], timeStart: "11:00", timeEnd: "13:00"},
+		];
+
+		setVancouverSystemTime("2025-12-08T11:14:00-08:00");
+
+		const beforeCutoff = getDynamicDeliveryTimes(slots);
+
+		expect(beforeCutoff.times.map(({label}) => label)).toEqual([
+			"11am - 12pm",
+			"12pm - 1pm",
+		]);
+
+		setVancouverSystemTime("2025-12-08T11:15:00-08:00");
+
+		const atCutoff = getDynamicDeliveryTimes(slots);
+
+		expect(atCutoff.times.map(({label}) => label)).toEqual(["12pm - 1pm"]);
+	});
+
+	it("applies the same slot cutoff to a stretched last slot ending at :30", () => {
+		const slots: DeliveryTimeSlot[] = [
+			{days: ["Monday"], timeStart: "19:00", timeEnd: "20:30"},
+		];
+
+		setVancouverSystemTime("2025-12-08T19:14:00-08:00");
+
+		const beforeCutoff = getDynamicDeliveryTimes(slots);
+
+		expect(beforeCutoff.times.map(({label}) => label)).toEqual(["7pm - 8:30pm"]);
+
+		setVancouverSystemTime("2025-12-08T19:15:00-08:00");
+
+		const atCutoff = getDynamicDeliveryTimes(slots);
+
+		expect(atCutoff.times).toEqual([]);
+		expect(atCutoff.isNextDay).toBe(true);
+	});
+});
+
 describe("getDynamicDeliveryTimes delivery option metadata", () => {
 	afterEach(() => {
 		vi.useRealTimers();
