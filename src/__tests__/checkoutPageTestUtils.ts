@@ -1,4 +1,11 @@
-import {DELIVERY_ID, DELIVERY_INFO, SELF_PICKUP_ID, SELF_PICKUP_INFO} from "../constants";
+import {
+	DELIVERY_ID,
+	DELIVERY_INFO,
+	SELF_PICKUP_ID,
+	SELF_PICKUP_INFO,
+	SHIPPING_DELIVERY_ID,
+	SHIPPING_DELIVERY_INFO,
+} from "../constants";
 import type {CleanedCovaProduct, CovaCartItem} from "../types/cart";
 import {TCheckoutStep, type ICheckoutStepper} from "../types/common";
 import {
@@ -154,6 +161,23 @@ export const deliveryService = (overrides: Partial<IOrderService> = {}): IOrderS
 		text_info: null,
 		data: null,
 		delivery: DELIVERY_INFO,
+	},
+	...overrides,
+});
+
+export const shippingService = (overrides: Partial<IOrderService> = {}): IOrderService => ({
+	order_service_id: "service-1",
+	service_id: SHIPPING_DELIVERY_ID,
+	qty: 1,
+	total_price: "6.00",
+	item_price_id: "",
+	is_delivery: true,
+	serviceDelivery: {
+		delivery_id: SHIPPING_DELIVERY_ID,
+		title: "Shipping",
+		text_info: null,
+		data: null,
+		delivery: SHIPPING_DELIVERY_INFO,
 	},
 	...overrides,
 });

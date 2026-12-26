@@ -1,9 +1,8 @@
 import {screen} from "@testing-library/react";
 import CartFooter from "../components/cart/CartFooter";
-import {SHIPPING_DELIVERY_ID, SHIPPING_DELIVERY_INFO} from "../constants";
 import {setLocalStorageCheckoutData} from "../hooks/checkoutData";
 import type {IOrderWithCustmAttr, ITotal} from "../types/Order";
-import {deliveryService, orderWith, totalWith} from "./checkoutPageTestUtils";
+import {orderWith, shippingService, totalWith} from "./checkoutPageTestUtils";
 import {renderCheckout} from "./checkoutTestHarness";
 
 const makeOrder = (overrides: Partial<IOrderWithCustmAttr> = {}) =>
@@ -14,17 +13,6 @@ const makeTotal = (overrides: Partial<ITotal> = {}) => totalWith({
 	itemsSubTotal: {price: "90.00", qty: 1},
 	tax: {totalTaxAmount: "10.00", itemsWithTax: [], shipping: {}},
 	...overrides,
-});
-
-const shippingService = deliveryService({
-	service_id: SHIPPING_DELIVERY_ID,
-	serviceDelivery: {
-		delivery_id: SHIPPING_DELIVERY_ID,
-		title: "Shipping",
-		text_info: null,
-		data: null,
-		delivery: SHIPPING_DELIVERY_INFO,
-	},
 });
 
 describe("CartFooter", () => {
@@ -60,7 +48,7 @@ describe("CartFooter", () => {
 	it("shows the free shipping badge and struck-through original price when itemsSubTotal >= 100", () => {
 		renderCheckout(<CartFooter open />, {
 			app: {
-				order: makeOrder({services: [shippingService]}),
+				order: makeOrder({services: [shippingService()]}),
 				total: makeTotal({
 					itemsSubTotal: {price: "100.00", qty: 2},
 					servicesSubTotal: {price: "4.00", qty: 1},
@@ -77,7 +65,7 @@ describe("CartFooter", () => {
 	it("shows the regular shipping price when itemsSubTotal < 100", () => {
 		renderCheckout(<CartFooter open />, {
 			app: {
-				order: makeOrder({services: [shippingService]}),
+				order: makeOrder({services: [shippingService()]}),
 				total: makeTotal({
 					itemsSubTotal: {price: "99.00", qty: 1},
 					servicesSubTotal: {price: "4.00", qty: 1},

@@ -1,85 +1,47 @@
+import {fireEvent, screen, waitFor} from "@testing-library/react";
 import {vi} from "vitest";
-import React from "react";
-import {fireEvent, render, screen, waitFor} from "@testing-library/react";
-import DeliveryDetailsForm from "./DeliveryDetailsForm";
 import {
-	DELIVERY_ID,
-	SHIPPING_COST,
-	SHIPPING_DELIVERY_ID,
-} from "../../constants";
+	cartItemWith,
+	deliveryService,
+	orderWith,
+	shippingService,
+	stepperWith,
+	totalWith,
+} from "../../__tests__/checkoutPageTestUtils";
+import {renderCheckout, stubCheckoutApi} from "../../__tests__/checkoutTestHarness";
+import {DELIVERY_ID, SHIPPING_COST} from "../../constants";
+import {getCheckoutData, setLocalStorageCheckoutData} from "../../hooks/checkoutData";
+import type {DeliveryTimeSlot} from "../../lib/deliveryTimes";
+import type {CovaCartItem} from "../../types/cart";
 import {TCheckoutStep} from "../../types/common";
+import type {IOrderWithCustmAttr, ITotal} from "../../types/Order";
+import DeliveryDetailsForm from "./DeliveryDetailsForm";
 
-const mockDispatch = vi.fn();
+const REGULAR_PAID_SLOT = "10am - 11am";
 
-const mockSetLocalStorageCheckoutData = vi.fn();
+const REGULAR_FREE_SLOT = "12pm - 1pm";
 
-let mockState: any = {};
+const DROP_SHIP_PAID_SLOT = "2pm - 3pm";
 
-let mockCheckoutData: any = {};
+const DROP_SHIP_FREE_SLOT = "4pm - 5pm";
 
-vi.mock("../../hooks/redux", () => ({
-	useAppSelector: (selector: any) => selector(mockState),
-	useAppDispatch: () => mockDispatch,
-}));
+// Regular items arrive on Wednesday and drop-ship items two business days later, on Friday.
+const deliveryTimes: DeliveryTimeSlot[] = [
+	{days: ["Wednesday"], timeStart: "10:00", timeEnd: "11:00", applyDeliveryFee: true},
+	{days: ["Wednesday"], timeStart: "12:00", timeEnd: "13:00", applyDeliveryFee: false, asapDeliveryAvailable: true},
+	{days: ["Friday"], timeStart: "14:00", timeEnd: "15:00", applyDeliveryFee: true},
+	{days: ["Friday"], timeStart: "16:00", timeEnd: "17:00", applyDeliveryFee: false},
+];
 
-vi.mock("../../hooks/checkoutData", () => ({
-	getCheckoutData: () => mockCheckoutData,
-	setLocalStorageCheckoutData: (data: any) =>
-		mockSetLocalStorageCheckoutData(data),
-}));
+const regularItem = cartItemWith({product: {ProductId: "regular", Name: "Regular product"}});
 
-const regularAsapFeeFree = {label: "ASAP", applyDeliveryFee: false};
-
-const regularFeeRequired = {label: "Regular fee slot", applyDeliveryFee: true};
-
-const regularFeeFree = {label: "Regular free slot", applyDeliveryFee: false};
-
-const dropShipFeeRequired = {
-	label: "Drop-ship fee slot",
-	applyDeliveryFee: true,
-};
-
-const dropShipFeeFree = {
-	label: "Drop-ship free slot",
-	applyDeliveryFee: false,
-};
-
-vi.mock("../../hooks/useDeliveryTimes", () => ({
-	useDeliveryTimes: () => ({
-		isLoading: false,
-		isError: false,
-		data: {
-			isNextDay: false,
-			times: [regularAsapFeeFree, regularFeeRequired, regularFeeFree],
-			dropShipTimes: {
-				date: "Friday, July 10",
-				times: [dropShipFeeRequired, dropShipFeeFree],
-			},
-		},
-	}),
-}));
-
-vi.mock("../../components/CheckoutStepWarning", () => ({default: () => null}));
-
-vi.mock("../../components/ExtraErrors", () => ({default: () => null}));
-
-const cartItem = (name: string, isDropShip: boolean) => ({
+const dropShipItem = cartItemWith({
 	product: {
-		Name: name,
-		ClassificationName: "Flower",
-		ProductSpecifications: [
-			{
-				DisplayName: "Is Drop Shipping Inventory",
-				Unit: "",
-				Value: isDropShip ? "Yes" : "No",
-			},
-		],
+		ProductId: "drop-ship",
+		Name: "Drop-ship product",
+		ProductSpecifications: [{DisplayName: "Is Drop Shipping Inventory", Unit: "", Value: "Yes"}],
 	},
 });
-
-const regularItem = cartItem("Regular product", false);
-
-const dropShipItem = cartItem("Drop-ship product", true);
 
 const quotedFee = "6.00";
 
@@ -87,92 +49,55 @@ const checkoutTotalsForRate = (shippingRate: string) => {
 	const shippingTax = Math.round(Number(shippingRate) * 0.05 * 100) / 100;
 	const totalTax = 1 + shippingTax;
 
-	return {
+	return totalWith({
 		price: (10 + totalTax + Number(shippingRate)).toFixed(2),
-		itemsSubTotal: {price: "10.00", qty: 1},
 		servicesSubTotal: {price: shippingRate, qty: 1},
 		tax: {
+			itemsWithTax: [],
 			shipping: {shippingTaxes: shippingTax.toString()},
 			totalTaxAmount: totalTax.toString(),
 		},
-	};
-};
-
-const checkoutService = (
-	deliveryId: number,
-	shippingRate: string,
-	title: string,
-) => ({
-	service_id: deliveryId,
-	qty: 1,
-	total_price: shippingRate,
-	is_delivery: true,
-	serviceDelivery: {
-		delivery_id: deliveryId,
-		title,
-		delivery: {title},
-	},
-});
-
-const deliveryService = (shippingRate: string) =>
-	checkoutService(DELIVERY_ID, shippingRate, "Delivery");
-
-const shippingService = (shippingRate: string) =>
-	checkoutService(SHIPPING_DELIVERY_ID, shippingRate, "Shipping");
-
-const makeOrder = ({
-	shippingRate,
-	overrides = {},
-}: {
-	shippingRate: string;
-	overrides?: Record<string, any>;
-}) => {
-	const total = checkoutTotalsForRate(shippingRate);
-	const shippingTax = Math.round(Number(shippingRate) * 0.05 * 100) / 100;
-
-	return {
-		id: "order-1",
-		tax_amount: total.tax.totalTaxAmount,
-		total_price: total.price,
-		service_total_price: shippingRate,
-		servicesSubTotal: total.servicesSubTotal,
-		custom_attrs: {
-			shippingRate,
-			originalShippingRate: quotedFee,
-			shippingTax,
-			freeShippingApplied: shippingRate === "0.00",
-			deliveryQuote: {fee: quotedFee, zoneLabel: "15–30 km", quotedAt: Date.now()},
-		},
-		customer: {id: "customer-1", email: "customer@example.com"},
-		services: [deliveryService(shippingRate)],
-		...overrides,
-	};
+	});
 };
 
 const setup = ({
 	items = [dropShipItem],
-	orderOverrides = {},
+	order: orderOverrides,
 	staleShippingRate = quotedFee,
-	totalOverride,
+	total = checkoutTotalsForRate(staleShippingRate),
 }: {
-	items?: any[];
-	orderOverrides?: Record<string, any>;
+	items?: CovaCartItem[];
+	order?: Partial<IOrderWithCustmAttr>;
 	staleShippingRate?: string;
-	totalOverride?: any;
+	total?: ITotal;
 } = {}) => {
-	const total = totalOverride ?? checkoutTotalsForRate(staleShippingRate);
+	const staleTotal = checkoutTotalsForRate(staleShippingRate);
 
-	const order = makeOrder({
-		shippingRate: staleShippingRate,
-		overrides: orderOverrides,
+	const order = orderWith({
+		tax_amount: staleTotal.tax.totalTaxAmount,
+		total_price: staleTotal.price,
+		service_total_price: staleShippingRate,
+		servicesSubTotal: {price: staleShippingRate, qty: 1},
+		services: [deliveryService({total_price: staleShippingRate})],
+		custom_attrs: {
+			shippingRate: staleShippingRate,
+			originalShippingRate: quotedFee,
+			shippingTax: Number(staleTotal.tax.shipping.shippingTaxes),
+			freeShippingApplied: staleShippingRate === "0.00",
+			deliveryQuote: {fee: quotedFee, zoneLabel: "15–30 km", quotedAt: Date.now()},
+		},
+		...orderOverrides,
 	});
 
-	mockState = {
+	stubCheckoutApi({"/api/deliveryTimes": () => Response.json(deliveryTimes)});
+	setLocalStorageCheckoutData({order, total});
+
+	const {store} = renderCheckout(<DeliveryDetailsForm />, {
 		app: {
 			order,
 			total,
 			items,
-			stepper: {
+			stepper: stepperWith({
 				currentStep: TCheckoutStep.deliveryDetails,
 				steps: [
 					TCheckoutStep.contactInfo,
@@ -181,97 +106,86 @@ const setup = ({
 					TCheckoutStep.paymentMethod,
 				],
 				filledSteps: [TCheckoutStep.contactInfo, TCheckoutStep.shippingAddress],
-			},
-			stepWarning: null,
+			}),
 		},
-	};
-	mockCheckoutData = {order, total, items};
-
-	return render(<DeliveryDetailsForm />);
-};
-
-const selectDropShipTime = (label: string) => {
-	const dropShipSelector = screen
-		.getAllByRole("combobox", {name: /delivery time/i})
-		.find((selector) =>
-			Array.from((selector as HTMLSelectElement).options).some(
-				(option) => option.value === label,
-			),
-		);
-
-	if (!dropShipSelector) {
-		throw new Error(`Expected a drop-ship selector with option ${label}`);
-	}
-
-	fireEvent.change(dropShipSelector, {target: {value: label}});
-};
-
-const submitDeliveryDetails = async () => {
-	fireEvent.click(screen.getByRole("button", {name: /continue to payment/i}));
-
-	await waitFor(() => {
-		expect(mockSetLocalStorageCheckoutData).toHaveBeenCalled();
 	});
 
-	return mockSetLocalStorageCheckoutData.mock.lastCall?.[0];
+	const continueToPayment = async () => {
+		fireEvent.click(screen.getByRole("button", {name: "Continue to payment"}));
+		await waitFor(() => {
+			expect(store.getState().app.stepper?.currentStep).toBe(TCheckoutStep.paymentMethod);
+		});
+
+		return savedCheckout();
+	};
+
+	return {order, total, continueToPayment};
 };
 
-const expectPersistedDeliveryTotals = ({
-	persisted,
+const savedCheckout = () => {
+	const {order, total} = getCheckoutData() ?? {};
+
+	if (!order || !total) throw new Error("Expected a saved order and total");
+
+	return {order, total};
+};
+
+const chooseDropShipTime = async (label: string) => {
+	await screen.findByRole("option", {name: new RegExp(`^${label}`)});
+	fireEvent.change(screen.getByRole("combobox", {name: "Delivery time"}), {target: {value: label}});
+};
+
+const expectSavedDeliveryTotals = ({
+	saved: {order, total},
 	expectedRate,
 	expectedShippingTax,
 	expectedTotalPrice,
 }: {
-	persisted: any;
+	saved: ReturnType<typeof savedCheckout>;
 	expectedRate: string;
 	expectedShippingTax: number;
 	expectedTotalPrice: string;
 }) => {
-	expect(persisted.order.service_total_price).toBe(expectedRate);
-	expect(persisted.order.servicesSubTotal.price).toBe(expectedRate);
-	expect(persisted.order.services).toEqual(
-		expect.arrayContaining([
-			expect.objectContaining({
-				service_id: DELIVERY_ID,
-				total_price: expectedRate,
-			}),
-		]),
-	);
-	expect(persisted.order.custom_attrs.shippingRate).toBe(expectedRate);
-	expect(persisted.order.custom_attrs.originalShippingRate).toBe(quotedFee);
-	expect(persisted.order.custom_attrs.shippingTax).toBe(expectedShippingTax);
-	expect(persisted.order.custom_attrs.freeShippingApplied).toBe(expectedRate === "0.00");
-	expect(persisted.order.custom_attrs.deliveryQuote).toEqual(mockCheckoutData.order.custom_attrs.deliveryQuote);
-	expect(persisted.total.servicesSubTotal.price).toBe(expectedRate);
-	expect(persisted.total.tax.shipping.shippingTaxes).toBe(
-		expectedShippingTax.toString(),
-	);
-	expect(Number(persisted.order.tax_amount)).toBeCloseTo(
-		1 + expectedShippingTax,
-	);
-	expect(Number(persisted.total.tax.totalTaxAmount)).toBeCloseTo(
-		1 + expectedShippingTax,
-	);
-	expect(persisted.order.total_price).toBe(expectedTotalPrice);
-	expect(persisted.total.price).toBe(expectedTotalPrice);
+	expect(order.service_total_price).toBe(expectedRate);
+	expect(order.servicesSubTotal?.price).toBe(expectedRate);
+	expect(order.services).toEqual([
+		expect.objectContaining({service_id: DELIVERY_ID, total_price: expectedRate}),
+	]);
+	expect(order.custom_attrs.shippingRate).toBe(expectedRate);
+	expect(order.custom_attrs.originalShippingRate).toBe(quotedFee);
+	expect(order.custom_attrs.shippingTax).toBe(expectedShippingTax);
+	expect(order.custom_attrs.freeShippingApplied).toBe(expectedRate === "0.00");
+	expect(order.custom_attrs.deliveryQuote).toEqual({fee: quotedFee, zoneLabel: "15–30 km", quotedAt: Date.now()});
+	expect(total.servicesSubTotal.price).toBe(expectedRate);
+	expect(total.tax.shipping.shippingTaxes).toBe(expectedShippingTax.toString());
+	expect(Number(order.tax_amount)).toBeCloseTo(1 + expectedShippingTax);
+	expect(Number(total.tax.totalTaxAmount)).toBeCloseTo(1 + expectedShippingTax);
+	expect(order.total_price).toBe(expectedTotalPrice);
+	expect(total.price).toBe(expectedTotalPrice);
 };
 
 describe("DeliveryDetailsForm drop-ship delivery details", () => {
 	beforeEach(() => {
-		mockDispatch.mockClear();
-		mockSetLocalStorageCheckoutData.mockClear();
+		// Wednesday, 8am in Vancouver.
+		vi.useFakeTimers({toFake: ["Date"], now: new Date("2026-07-08T15:00:00Z")});
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+		localStorage.clear();
 	});
 
 	it.each([
 		{
-			selectedSlot: dropShipFeeFree.label,
+			selectedSlot: DROP_SHIP_FREE_SLOT,
 			staleShippingRate: quotedFee,
 			expectedRate: "0.00",
 			expectedShippingTax: 0,
 			expectedTotalPrice: "11.00",
 		},
 		{
-			selectedSlot: dropShipFeeRequired.label,
+			selectedSlot: DROP_SHIP_PAID_SLOT,
 			staleShippingRate: "0.00",
 			expectedRate: quotedFee,
 			expectedShippingTax: 0.3,
@@ -286,15 +200,14 @@ describe("DeliveryDetailsForm drop-ship delivery details", () => {
 			expectedShippingTax,
 			expectedTotalPrice,
 		}) => {
-			setup({staleShippingRate});
+			const {continueToPayment} = setup({staleShippingRate});
+			await chooseDropShipTime(selectedSlot);
 
-			selectDropShipTime(selectedSlot);
+			const saved = await continueToPayment();
 
-			const persisted = await submitDeliveryDetails();
-
-			expect(persisted.order.drop_ship_delivery_time).toBe(selectedSlot);
-			expectPersistedDeliveryTotals({
-				persisted,
+			expect(saved.order.drop_ship_delivery_time).toBe(selectedSlot);
+			expectSavedDeliveryTotals({
+				saved,
 				expectedRate,
 				expectedShippingTax,
 				expectedTotalPrice,
@@ -308,47 +221,39 @@ describe("DeliveryDetailsForm drop-ship delivery details", () => {
 	])("keeps the subtotal waiver consistent after selecting paid slots at $itemsSubtotal", async ({
 		itemsSubtotal, expectedRate, expectedShippingTax, expectedTotalPrice,
 	}) => {
-		const shippingStepTotal = checkoutTotalsForRate(expectedRate);
-		setup({
+		const {continueToPayment} = setup({
 			items: [regularItem, dropShipItem],
 			staleShippingRate: expectedRate,
-			orderOverrides: {delivery_time: regularFeeRequired.label, total_price: expectedTotalPrice},
-			totalOverride: {
-				...shippingStepTotal,
+			order: {delivery_time: REGULAR_PAID_SLOT, total_price: expectedTotalPrice},
+			total: {
+				...checkoutTotalsForRate(expectedRate),
 				price: expectedTotalPrice,
 				itemsSubTotal: {price: itemsSubtotal, qty: 2},
 			},
 		});
 
-		selectDropShipTime(dropShipFeeRequired.label);
-		const persisted = await submitDeliveryDetails();
+		await chooseDropShipTime(DROP_SHIP_PAID_SLOT);
 
-		expectPersistedDeliveryTotals({persisted, expectedRate, expectedShippingTax, expectedTotalPrice});
+		const saved = await continueToPayment();
+
+		expectSavedDeliveryTotals({saved, expectedRate, expectedShippingTax, expectedTotalPrice});
 	});
 
 	it("does not recalculate local Delivery fees for Shipping orders", async () => {
-		const shippingTotal = {
-			price: "16.30",
-			itemsSubTotal: {price: "10.00", qty: 1},
-			servicesSubTotal: {price: SHIPPING_COST, qty: 1},
-			tax: {
-				shipping: {shippingTaxes: "0.3"},
-				totalTaxAmount: "0.3",
-			},
-		};
-
-		setup({
+		const {order, total, continueToPayment} = setup({
 			items: [regularItem, dropShipItem],
 			staleShippingRate: SHIPPING_COST,
-			totalOverride: shippingTotal,
-			orderOverrides: {
-				delivery_time: regularFeeRequired.label,
-				drop_ship_delivery_time: dropShipFeeRequired.label,
-				services: [shippingService(SHIPPING_COST)],
-				service_total_price: SHIPPING_COST,
-				servicesSubTotal: shippingTotal.servicesSubTotal,
-				tax_amount: shippingTotal.tax.totalTaxAmount,
-				total_price: shippingTotal.price,
+			total: totalWith({
+				price: "16.30",
+				servicesSubTotal: {price: SHIPPING_COST, qty: 1},
+				tax: {itemsWithTax: [], shipping: {shippingTaxes: "0.3"}, totalTaxAmount: "0.3"},
+			}),
+			order: {
+				delivery_time: REGULAR_PAID_SLOT,
+				drop_ship_delivery_time: DROP_SHIP_PAID_SLOT,
+				services: [shippingService({total_price: SHIPPING_COST})],
+				tax_amount: "0.3",
+				total_price: "16.30",
 				custom_attrs: {
 					shippingRate: SHIPPING_COST,
 					originalShippingRate: SHIPPING_COST,
@@ -357,50 +262,26 @@ describe("DeliveryDetailsForm drop-ship delivery details", () => {
 				},
 			},
 		});
+
 		expect(screen.queryByText(/Delivery zone:/)).not.toBeInTheDocument();
-		const originalOrder = mockCheckoutData.order;
-		const originalTotal = mockCheckoutData.total;
 
-		const persisted = await submitDeliveryDetails();
+		const saved = await continueToPayment();
 
-		expect(persisted.order.service_total_price).toBe(
-			originalOrder.service_total_price,
-		);
-		expect(persisted.order.servicesSubTotal).toEqual(
-			originalOrder.servicesSubTotal,
-		);
-		expect(persisted.order.custom_attrs).toEqual(originalOrder.custom_attrs);
-		expect(persisted.order.tax_amount).toBe(originalOrder.tax_amount);
-		expect(persisted.order.total_price).toBe(originalOrder.total_price);
-		expect(persisted.total.servicesSubTotal).toEqual(
-			originalTotal.servicesSubTotal,
-		);
-		expect(persisted.total.tax).toEqual(originalTotal.tax);
-		expect(persisted.total.price).toBe(originalTotal.price);
-		expect(persisted.order.services).toEqual([
-			expect.objectContaining({
-				service_id: SHIPPING_DELIVERY_ID,
-				total_price: SHIPPING_COST,
-			}),
-		]);
-		expect(persisted.order.services).not.toEqual(
-			expect.arrayContaining([
-				expect.objectContaining({service_id: DELIVERY_ID}),
-			]),
-		);
+		expect(saved.order).toEqual(order);
+		expect(saved.total).toEqual(total);
 	});
 
 	it.each([
 		{
-			regularSlot: regularFeeFree.label,
-			dropShipSlot: dropShipFeeRequired.label,
+			regularSlot: REGULAR_FREE_SLOT,
+			dropShipSlot: DROP_SHIP_PAID_SLOT,
 			expectedRate: quotedFee,
 			expectedShippingTax: 0.3,
 			expectedTotalPrice: "17.30",
 		},
 		{
-			regularSlot: regularFeeFree.label,
-			dropShipSlot: dropShipFeeFree.label,
+			regularSlot: REGULAR_FREE_SLOT,
+			dropShipSlot: DROP_SHIP_FREE_SLOT,
 			expectedRate: "0.00",
 			expectedShippingTax: 0,
 			expectedTotalPrice: "11.00",
@@ -414,20 +295,20 @@ describe("DeliveryDetailsForm drop-ship delivery details", () => {
 			expectedShippingTax,
 			expectedTotalPrice,
 		}) => {
-			setup({
+			const {continueToPayment} = setup({
 				items: [regularItem, dropShipItem],
-				orderOverrides: {delivery_time: regularSlot},
+				order: {delivery_time: regularSlot},
 				staleShippingRate: expectedRate === quotedFee ? "0.00" : quotedFee,
 			});
 
-			selectDropShipTime(dropShipSlot);
+			await chooseDropShipTime(dropShipSlot);
 
-			const persisted = await submitDeliveryDetails();
+			const saved = await continueToPayment();
 
-			expect(persisted.order.delivery_time).toBe(regularSlot);
-			expect(persisted.order.drop_ship_delivery_time).toBe(dropShipSlot);
-			expectPersistedDeliveryTotals({
-				persisted,
+			expect(saved.order.delivery_time).toBe(regularSlot);
+			expect(saved.order.drop_ship_delivery_time).toBe(dropShipSlot);
+			expectSavedDeliveryTotals({
+				saved,
 				expectedRate,
 				expectedShippingTax,
 				expectedTotalPrice,
