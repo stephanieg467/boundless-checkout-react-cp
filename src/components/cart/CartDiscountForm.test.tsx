@@ -1,141 +1,122 @@
+import {screen, waitFor} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import {vi} from "vitest";
-import React from "react";
-import {fireEvent, render, screen, waitFor} from "@testing-library/react";
+import {
+	cartItemWith,
+	orderWith,
+	productPrice,
+	totalWith,
+} from "../../__tests__/checkoutPageTestUtils";
+import {
+	renderCheckout,
+	stubCheckoutApi,
+	type CheckoutApiHandler,
+} from "../../__tests__/checkoutTestHarness";
+import {getCheckoutData, setLocalStorageCheckoutData} from "../../hooks/checkoutData";
+import {getCartOrRetrieve, setCart} from "../../hooks/getCartOrRetrieve";
+import type {Cart, CovaCartItem} from "../../types/cart";
+import type {IOrderWithCustmAttr, ITotal} from "../../types/Order";
 import CartDiscountForm from "./CartDiscountForm";
-import {setOrder, setTotal} from "../../redux/reducers/app";
 
-const mockDispatch = vi.fn();
-
-const mockSetCart = vi.fn();
-
-const mockSetLocalStorageCheckoutData = vi.fn();
-
-const mockGetOrderTaxes = vi.fn();
-
-let mockCart: any;
-
-let mockCheckoutData: any;
-
-let mockCoupons: any[];
-
-vi.mock("../../hooks/redux", () => ({
-	useAppDispatch: () => mockDispatch,
-}));
-
-vi.mock("../../hooks/getCartOrRetrieve", () => ({
-	getCartOrRetrieve: () => mockCart,
-	setCart: (cart: any) => mockSetCart(cart),
-}));
-
-vi.mock("../../hooks/checkoutData", () => ({
-	getCheckoutData: () => mockCheckoutData,
-	setLocalStorageCheckoutData: (data: any) =>
-		mockSetLocalStorageCheckoutData(data),
-}));
-
-vi.mock("../../hooks/useCustomer", () => ({
-	useCustomer: () => ({customer: {}, isSuccess: true}),
-}));
-
-vi.mock("@tanstack/react-query", () => ({
-	useQuery: () => ({data: mockCoupons, isSuccess: true, isError: false}),
-}));
-
-vi.mock("../../lib/taxes", () => ({
-	getOrderTaxes: (items: any[]) => mockGetOrderTaxes(items),
-}));
-
-vi.mock("react-i18next", () => ({
-	useTranslation: () => ({t: (key: string) => key}),
-}));
-
-const item = (ProductId: string, price: number, qty = 1) => ({
-	product: {
-		ProductId,
-		Prices: [{Price: price}],
-		ProductSpecifications: [],
-	},
+const item = (ProductId: string, price: number, qty = 1) => cartItemWith({
+	product: {ProductId, Prices: [productPrice(price)]},
 	qty,
 	total: (price * qty).toFixed(2),
 });
 
-const submitCoupon = async () => {
-	fireEvent.change(screen.getByRole("textbox"), {
-		target: {value: "SAVE20"},
+const couponProduct = ({type, amount}: {type: string; amount: string}) => ({
+	ProductSpecifications: [
+		{DisplayName: "Coupon - Code", Unit: "", Value: "SAVE20"},
+		{DisplayName: "Coupon - Type", Unit: "", Value: type},
+		{DisplayName: "Coupon - Amount", Unit: "", Value: amount},
+	],
+});
+
+const setup = ({
+	cart,
+	order,
+	total,
+	coupon = couponProduct({type: "Percent", amount: "20"}),
+	taxes = "4.16",
+}: {
+	cart: Cart;
+	order: IOrderWithCustmAttr;
+	total: ITotal;
+	coupon?: ReturnType<typeof couponProduct>;
+	taxes?: string;
+}) => {
+	const covaTaxes = vi.fn<CheckoutApiHandler>(() => Response.json(taxes));
+	stubCheckoutApi({
+		"/api/covaCpn": () => Response.json([coupon]),
+		"/api/covaCustomer": () => Response.json({}),
+		"/api/covaTaxes": covaTaxes,
 	});
-	fireEvent.click(
-		screen.getByRole("button", {name: "cart.discountForm.apply"}),
-	);
+	setCart(cart);
+	setLocalStorageCheckoutData({order, total});
+
+	return {covaTaxes, ...renderCheckout(<CartDiscountForm />, {app: {order, total}})};
 };
 
+const submitCoupon = async () => {
+	const user = userEvent.setup();
+	await user.click(await screen.findByRole("textbox", {name: /Discount code/}));
+	await user.paste("SAVE20");
+	await user.click(screen.getByRole("button", {name: "Apply"}));
+};
+
+const taxedItems = (covaTaxes: ReturnType<typeof vi.fn<CheckoutApiHandler>>): CovaCartItem[] =>
+	JSON.parse(covaTaxes.mock.lastCall?.[0] ?? "{}").cartItems;
+
 describe("CartDiscountForm", () => {
-	beforeEach(() => {
-		vi.clearAllMocks();
-		mockCoupons = [{code: "SAVE20", type: "Percent", value: "20"}];
-		mockGetOrderTaxes.mockResolvedValue("4.16");
-
-		const originalCart = {
-			id: "original-cart",
-			total: {total: "103.97"},
-			items: [item("A", 32.54), item("B", 34.92), item("C", 36.51)],
-		};
-
-		mockCart = {
-			id: "current-cart",
-			total: {total: "3.00"},
-			items: [item("A", 1), item("B", 1), item("C", 1)],
-		};
-		mockCheckoutData = {
-			order: {
-				id: "order-1",
-				tax_calculations: {itemsSubTotal: {}, tax: {}},
-				custom_attrs: {
-					originalCart,
-					originalSubTotalPrice: "103.97",
-				},
-			},
-			total: {
-				price: "3.30",
-				itemsSubTotal: {price: "3.00"},
-				discount: "0.00",
-				tax: {
-					shipping: {shippingTaxes: "0.30"},
-					totalTaxAmount: "0.30",
-				},
-			},
-		};
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		localStorage.clear();
 	});
 
 	it("persists one allocation from the first original cart snapshot", async () => {
-		render(<CartDiscountForm />);
-		await submitCoupon();
+		const originalCart: Cart = {
+			id: "original-cart",
+			total: {qty: 3, total: "103.97"},
+			items: [item("A", 32.54), item("B", 34.92), item("C", 36.51)],
+		};
 
-		await waitFor(() => {
-			expect(mockSetLocalStorageCheckoutData).toHaveBeenCalledTimes(1);
+		const {store, covaTaxes} = setup({
+			cart: {
+				id: "current-cart",
+				total: {qty: 3, total: "3.00"},
+				items: [item("A", 1), item("B", 1), item("C", 1)],
+			},
+			order: orderWith({
+				tax_calculations: totalWith(),
+				custom_attrs: {originalCart, originalSubTotalPrice: "103.97"},
+			}),
+			total: totalWith({
+				price: "3.30",
+				itemsSubTotal: {price: "3.00", qty: 3},
+				tax: {
+					itemsWithTax: [],
+					shipping: {shippingTaxes: "0.30"},
+					totalTaxAmount: "0.30",
+				},
+			}),
 		});
 
-		const allocatedItems = mockGetOrderTaxes.mock.calls[0][0];
-		expect(allocatedItems.map((cartItem: any) => cartItem.total)).toEqual([
-			"26.03",
-			"27.94",
-			"29.21",
-		]);
-		expect(allocatedItems.map((cartItem: any) => cartItem.product.couponPrice)).toEqual([
-			"26.03",
-			"27.94",
-			"29.21",
-		]);
+		await submitCoupon();
+		await waitFor(() => expect(store.getState().app.total?.discount).toBe("20.79"));
 
-		const persistedCart = mockSetCart.mock.calls[0][0];
-		expect(persistedCart).toMatchObject({
+		const allocatedItems = taxedItems(covaTaxes);
+		expect(allocatedItems.map(({total}) => total)).toEqual(["26.03", "27.94", "29.21"]);
+		expect(allocatedItems.map(({product}) => product.couponPrice)).toEqual(["26.03", "27.94", "29.21"]);
+
+		expect(getCartOrRetrieve()).toMatchObject({
 			id: "current-cart",
 			total: {total: "83.18"},
 			taxAmount: 4.46,
 			items: allocatedItems,
 		});
 
-		const persisted = mockSetLocalStorageCheckoutData.mock.calls[0][0];
-		expect(persisted.order).toMatchObject({
+		const saved = getCheckoutData();
+		expect(saved?.order).toMatchObject({
 			discount_for_order: "20.79",
 			total_price: "87.64",
 			tax_amount: "4.46",
@@ -143,42 +124,42 @@ describe("CartDiscountForm", () => {
 				itemsSubTotal: {price: "83.18"},
 				discount: "20.79",
 			},
-			custom_attrs: {
-				originalCart: mockCheckoutData.order.custom_attrs.originalCart,
-				originalSubTotalPrice: "103.97",
-			},
+			custom_attrs: {originalCart, originalSubTotalPrice: "103.97"},
 		});
-		expect(persisted.total).toMatchObject({
+		expect(saved?.total).toMatchObject({
 			price: "87.64",
 			itemsSubTotal: {price: "83.18"},
 			discount: "20.79",
 		});
-		expect(mockSetCart.mock.invocationCallOrder[0]).toBeLessThan(
-			mockSetLocalStorageCheckoutData.mock.invocationCallOrder[0],
-		);
-		expect(mockDispatch).toHaveBeenCalledWith(setOrder(persisted.order));
-		expect(mockDispatch).toHaveBeenCalledWith(setTotal(persisted.total));
+		// Checkout data copies its items from the saved cart, so stale totals here mean the cart was saved too late.
+		expect(saved?.items?.map(({total}) => total)).toEqual(["26.03", "27.94", "29.21"]);
+		expect(store.getState().app.order).toEqual(saved?.order);
+		expect(store.getState().app.total).toEqual(saved?.total);
 	});
 
 	it("passes a fully discounted line as zero to tax calculation and storage", async () => {
-		mockCoupons = [{code: "SAVE20", type: "Fixed", value: "40"}];
-		mockCart.items = [item("A", 10, 3)];
-		mockCart.total.total = "30.00";
-		mockCheckoutData.order.custom_attrs = {};
-		mockCheckoutData.total.itemsSubTotal.price = "30.00";
-		mockGetOrderTaxes.mockResolvedValue("0.00");
+		const {store, covaTaxes} = setup({
+			cart: {
+				id: "current-cart",
+				total: {qty: 3, total: "30.00"},
+				items: [item("A", 10, 3)],
+			},
+			order: orderWith(),
+			total: totalWith({itemsSubTotal: {price: "30.00", qty: 3}}),
+			coupon: couponProduct({type: "Fixed", amount: "40"}),
+			taxes: "0.00",
+		});
 
-		render(<CartDiscountForm />);
 		await submitCoupon();
+		await waitFor(() => expect(store.getState().app.total?.discount).toBe("30.00"));
 
-		await waitFor(() => expect(mockSetLocalStorageCheckoutData).toHaveBeenCalledTimes(1));
-		expect(mockGetOrderTaxes.mock.calls[0][0][0]).toMatchObject({
+		expect(taxedItems(covaTaxes)[0]).toMatchObject({
 			qty: 3,
 			total: "0.00",
 			product: {couponPrice: "0"},
 		});
-		expect(mockSetCart.mock.calls[0][0].items[0].total).toBe("0.00");
-		expect(mockSetLocalStorageCheckoutData.mock.calls[0][0]).toMatchObject({
+		expect(getCartOrRetrieve()?.items?.[0].total).toBe("0.00");
+		expect(getCheckoutData()).toMatchObject({
 			order: {
 				discount_for_order: "30.00",
 				custom_attrs: {originalSubTotalPrice: "30.00"},
@@ -188,15 +169,26 @@ describe("CartDiscountForm", () => {
 	});
 
 	it("shows a form error and performs no writes for invalid allocation input", async () => {
-		mockCheckoutData.order.custom_attrs = {};
-		mockCart.items[1].qty = 0;
-		render(<CartDiscountForm />);
+		const {store, covaTaxes} = setup({
+			cart: {
+				id: "current-cart",
+				total: {qty: 2, total: "3.00"},
+				items: [item("A", 1), item("B", 1, 0), item("C", 1)],
+			},
+			order: orderWith(),
+			total: totalWith({price: "3.30", itemsSubTotal: {price: "3.00", qty: 2}}),
+		});
+
+		const initialState = store.getState();
+		const savedCart = getCartOrRetrieve();
+		const savedCheckoutData = getCheckoutData();
+
 		await submitCoupon();
 
 		expect(await screen.findByText("Unable to apply coupon")).toBeInTheDocument();
-		expect(mockGetOrderTaxes).not.toHaveBeenCalled();
-		expect(mockSetCart).not.toHaveBeenCalled();
-		expect(mockSetLocalStorageCheckoutData).not.toHaveBeenCalled();
-		expect(mockDispatch).not.toHaveBeenCalled();
+		expect(covaTaxes).not.toHaveBeenCalled();
+		expect(getCartOrRetrieve()).toEqual(savedCart);
+		expect(getCheckoutData()).toEqual(savedCheckoutData);
+		expect(store.getState()).toBe(initialState);
 	});
 });
