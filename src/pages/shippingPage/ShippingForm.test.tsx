@@ -104,6 +104,11 @@ const setup = ({
 		...orderOverrides,
 	});
 
+	const stepper = stepperWith({
+		currentStep: TCheckoutStep.shippingAddress,
+		filledSteps: [TCheckoutStep.contactInfo],
+	});
+
 	stubCheckoutApi({
 		"/api/deliveryQuote": deliveryQuote,
 		"/api/deliveryTimes": () => Response.json(deliveryTimes),
@@ -112,15 +117,7 @@ const setup = ({
 	const savedBefore = getCheckoutData();
 
 	const {store} = renderCheckout(<ShippingForm shippingPage={shippingPage} />, {
-		app: {
-			order,
-			total,
-			items,
-			stepper: stepperWith({
-				currentStep: TCheckoutStep.shippingAddress,
-				filledSteps: [TCheckoutStep.contactInfo],
-			}),
-		},
+		app: {order, total, items, stepper},
 	});
 
 	const expectQuotedAddresses = (expected: unknown[]) => {
@@ -131,7 +128,8 @@ const setup = ({
 	const expectNothingSaved = () => {
 		expect(getCheckoutData()).toEqual(savedBefore);
 		expect(store.getState().app.order).toEqual(order);
-		expect(store.getState().app.stepper?.currentStep).toBe(TCheckoutStep.shippingAddress);
+		expect(store.getState().app.total).toEqual(total);
+		expect(store.getState().app.stepper).toEqual(stepper);
 	};
 
 	const continueToPayment = async () => {
