@@ -1,139 +1,67 @@
+import {screen} from "@testing-library/react";
 import {vi} from "vitest";
-import React from "react";
-import {render, screen, waitFor} from "@testing-library/react";
+import {setLocalStorageCheckoutData} from "../hooks/checkoutData";
 import {getCheckoutStepWarning} from "../lib/checkoutGuards";
-import {setCurrentStep, setStepWarning} from "../redux/reducers/app";
+import PaymentPage from "../pages/PaymentPage";
 import {TCheckoutStep} from "../types/common";
 import {
 	completeCustomer,
 	orderWith,
 	pickupService,
 	stepperWith,
+	totalWith,
 } from "./checkoutPageTestUtils";
-
-const mockDispatch = vi.fn();
-
-let mockState: any = {};
-
-let mockCheckoutData: any = {};
-
-vi.mock("../hooks/redux", () => ({
-	useAppSelector: (selector: any) => selector(mockState),
-	useAppDispatch: () => mockDispatch,
-}));
-
-vi.mock("../hooks/checkoutData", () => ({
-	getCheckoutData: () => mockCheckoutData,
-}));
-
-vi.mock("../layout/CheckoutLayout", () => ({
-	default: ({children}: {children: React.ReactNode}) => (
-		<div data-testid="checkout-layout">{children}</div>
-	),
-}));
-
-vi.mock("../components/Loading", () => ({default: () => <div data-testid="loading" />}));
-
-vi.mock("../pages/paymentPage/PaymentMethodForm", () => ({
-	default: ({paymentPage}: any) => (
-		<div data-testid="payment-method-form">
-			{paymentPage.paymentMethods.map((method: any) => method.title).join(", ")}
-		</div>
-	),
-}));
-
-vi.mock("../lib/products", () => ({useCartHasTickets: () => false}));
-
-vi.mock("react-i18next", () => ({
-	useTranslation: () => ({t: (key: string) => key}),
-}));
-
-import PaymentPage from "../pages/PaymentPage";
-
-const checkoutSteps = [
-	TCheckoutStep.contactInfo,
-	TCheckoutStep.shippingAddress,
-	TCheckoutStep.paymentMethod,
-];
-
-type PaymentPageAppState = {
-	order: ReturnType<typeof orderWith>;
-	stepper: ReturnType<typeof stepperWith>;
-	stepWarning: null;
-};
-
-const renderPaymentPage = (
-	appState: PaymentPageAppState,
-	checkoutData: {order: PaymentPageAppState["order"]} | null = {order: appState.order},
-) => {
-	mockState = {app: {isInited: true, ...appState}};
-	mockCheckoutData = checkoutData;
-
-	return render(<PaymentPage />);
-};
+import {renderCheckout, stubCheckoutApi} from "./checkoutTestHarness";
 
 describe("PaymentPage prerequisite guard", () => {
-	beforeEach(() => {
-		mockDispatch.mockClear();
-		mockCheckoutData = {};
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		localStorage.clear();
 	});
 
-	it("keeps missing checkout data redirected to contactInfo even when Redux state would fail shipping", async () => {
-		renderPaymentPage(
-			{
+	it("keeps missing checkout data redirected to contactInfo even when Redux state would fail shipping", () => {
+		const {store} = renderCheckout(<PaymentPage />, {
+			app: {
 				order: orderWith({customer: completeCustomer(), services: []}),
 				stepper: stepperWith({
 					currentStep: TCheckoutStep.paymentMethod,
-					steps: checkoutSteps,
 					filledSteps: [TCheckoutStep.contactInfo],
 				}),
-				stepWarning: null,
 			},
-			null,
-		);
-
-		await waitFor(() => {
-			expect(mockDispatch).toHaveBeenCalledWith(
-				setCurrentStep(TCheckoutStep.contactInfo),
-			);
 		});
-		expect(mockDispatch).toHaveBeenCalledWith(
-			setStepWarning(getCheckoutStepWarning(TCheckoutStep.contactInfo)),
-		);
-		expect(mockDispatch).not.toHaveBeenCalledWith(
-			setCurrentStep(TCheckoutStep.shippingAddress),
-		);
-		expect(mockDispatch).not.toHaveBeenCalledWith(
-			setStepWarning(getCheckoutStepWarning(TCheckoutStep.shippingAddress)),
-		);
+
+		const {stepper, stepWarning} = store.getState().app;
+		expect(stepper?.currentStep).toBe(TCheckoutStep.contactInfo);
+		expect(stepWarning).toEqual(getCheckoutStepWarning(TCheckoutStep.contactInfo));
 	});
 
 	it("allows pickup service with complete contact and no address", async () => {
-		renderPaymentPage({
-			order: orderWith({
-				customer: completeCustomer({addresses: []}),
-				services: [pickupService()],
-			}),
-			stepper: stepperWith({
-				currentStep: TCheckoutStep.paymentMethod,
-				steps: checkoutSteps,
-				filledSteps: [TCheckoutStep.contactInfo, TCheckoutStep.shippingAddress],
-			}),
-			stepWarning: null,
+		const order = orderWith({
+			customer: completeCustomer({addresses: []}),
+			services: [pickupService()],
 		});
 
-		expect(await screen.findByTestId("payment-method-form")).toBeInTheDocument();
-		expect(mockDispatch).not.toHaveBeenCalledWith(
-			setCurrentStep(TCheckoutStep.contactInfo),
-		);
-		expect(mockDispatch).not.toHaveBeenCalledWith(
-			setCurrentStep(TCheckoutStep.shippingAddress),
-		);
-		expect(mockDispatch).not.toHaveBeenCalledWith(
-			setStepWarning(getCheckoutStepWarning(TCheckoutStep.contactInfo)),
-		);
-		expect(mockDispatch).not.toHaveBeenCalledWith(
-			setStepWarning(getCheckoutStepWarning(TCheckoutStep.shippingAddress)),
-		);
+		const total = totalWith();
+		stubCheckoutApi({
+			"/api/covaCustomer": () => Response.json({}),
+			"/api/covaCpn": () => Response.json([]),
+		});
+		setLocalStorageCheckoutData({order, total});
+
+		const {store} = renderCheckout(<PaymentPage />, {
+			app: {
+				order,
+				total,
+				stepper: stepperWith({
+					currentStep: TCheckoutStep.paymentMethod,
+					filledSteps: [TCheckoutStep.contactInfo, TCheckoutStep.shippingAddress],
+				}),
+			},
+		});
+
+		expect(await screen.findByRole("radio", {name: "Credit Card"})).toBeInTheDocument();
+		const {stepper, stepWarning} = store.getState().app;
+		expect(stepper?.currentStep).toBe(TCheckoutStep.paymentMethod);
+		expect(stepWarning).toBeNull();
 	});
 });

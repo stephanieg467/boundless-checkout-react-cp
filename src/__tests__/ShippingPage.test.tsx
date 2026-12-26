@@ -1,71 +1,33 @@
 import {vi} from "vitest";
-import React from "react";
-import {render, waitFor} from "@testing-library/react";
 import {getCheckoutStepWarning} from "../lib/checkoutGuards";
-import {setCurrentStep, setStepWarning} from "../redux/reducers/app";
+import ShippingPage from "../pages/ShippingPage";
 import {TCheckoutStep} from "../types/common";
 import {orderWith, stepperWith} from "./checkoutPageTestUtils";
-
-const mockDispatch = vi.fn();
-
-let mockState: any = {};
-
-vi.mock("../hooks/redux", () => ({
-	useAppSelector: (selector: any) => selector(mockState),
-	useAppDispatch: () => mockDispatch,
-}));
-
-vi.mock("../layout/CheckoutLayout", () => ({
-	default: ({children}: {children: React.ReactNode}) => (
-		<div data-testid="checkout-layout">{children}</div>
-	),
-}));
-
-vi.mock("../components/Loading", () => ({default: () => <div data-testid="loading" />}));
-
-vi.mock("../pages/shippingPage/ShippingForm", () => ({
-	default: () => <div data-testid="shipping-form" />,
-}));
-
-vi.mock("../lib/products", () => ({useCartHasTickets: () => false}));
-
-vi.mock("../lib/deliveryTimes", () => ({
-	getVancouverDateTime: () => ({month: 1, day: 1}),
-}));
-
-vi.mock("react-i18next", () => ({
-	useTranslation: () => ({t: (key: string) => key}),
-}));
-
-import ShippingPage from "../pages/ShippingPage";
+import {renderCheckout} from "./checkoutTestHarness";
 
 describe("ShippingPage prerequisite guard", () => {
 	beforeEach(() => {
-		mockDispatch.mockClear();
-		mockState = {
+		vi.useFakeTimers({toFake: ["Date"], now: new Date("2026-07-08T15:00:00Z")});
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it("redirects to contactInfo and shows the contact warning when contact is incomplete", () => {
+		const {store} = renderCheckout(<ShippingPage />, {
 			app: {
-				isInited: true,
 				items: [],
 				order: orderWith({customer: undefined}),
 				stepper: stepperWith({
 					currentStep: TCheckoutStep.shippingAddress,
 					filledSteps: [TCheckoutStep.contactInfo],
 				}),
-				stepWarning: null,
 			},
-		};
-	});
-
-	it("redirects to contactInfo and dispatches the contact warning when contact is incomplete", async () => {
-		render(<ShippingPage />);
-
-		await waitFor(() => {
-			expect(mockDispatch).toHaveBeenCalledWith(
-				setCurrentStep(TCheckoutStep.contactInfo),
-			);
 		});
-		expect(mockDispatch).toHaveBeenCalledWith(
-			setStepWarning(getCheckoutStepWarning(TCheckoutStep.contactInfo)),
-		);
+
+		const {stepper, stepWarning} = store.getState().app;
+		expect(stepper?.currentStep).toBe(TCheckoutStep.contactInfo);
+		expect(stepWarning).toEqual(getCheckoutStepWarning(TCheckoutStep.contactInfo));
 	});
 });

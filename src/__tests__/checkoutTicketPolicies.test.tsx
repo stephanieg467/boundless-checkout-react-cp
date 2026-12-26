@@ -1,160 +1,83 @@
+import {screen} from "@testing-library/react";
 import {vi} from "vitest";
-import React from "react";
-
-import {render, waitFor} from "@testing-library/react";
+import {setLocalStorageCheckoutData} from "../hooks/checkoutData";
 import PaymentPage from "../pages/PaymentPage";
 import ShippingPage from "../pages/ShippingPage";
+import {TCheckoutStep} from "../types/common";
 import {
-	DELIVERY_INFO,
-	PAY_IN_STORE_PAYMENT_METHOD,
-	SELF_PICKUP_INFO,
-	SHIPPING_DELIVERY_INFO,
-} from "../constants";
+	cartItemWith,
+	orderWith,
+	pickupService,
+	stepperWith,
+	totalWith,
+} from "./checkoutPageTestUtils";
+import {renderCheckout, stubCheckoutApi} from "./checkoutTestHarness";
 
-const mockDispatch = vi.fn();
+const workshopItem = cartItemWith({product: {ClassificationName: "Workshops"}});
 
-let mockState: any = {};
-
-let mockCheckoutData: any = {};
-
-const mockPaymentMethodForm = vi.fn();
-
-const mockShippingForm = vi.fn();
-
-vi.mock("../hooks/redux", () => ({
-	useAppSelector: (selector: any) => selector(mockState),
-	useAppDispatch: () => mockDispatch,
-}));
-
-vi.mock("../hooks/checkoutData", () => ({
-	getCheckoutData: vi.fn(() => mockCheckoutData),
-}));
-
-vi.mock("react-i18next", () => ({
-	useTranslation: () => ({t: (key: string) => key}),
-}));
-
-vi.mock("../layout/CheckoutLayout", () => ({
-	default: ({children}: {children: React.ReactNode}) => <>{children}</>,
-}));
-
-vi.mock("../components/Loading", () => ({
-	default: () => <div data-testid="loading" />,
-}));
-
-vi.mock("../pages/paymentPage/PaymentMethodForm", () => ({
-	default: (props: any) => {
-		mockPaymentMethodForm(props);
-
-		return <div data-testid="payment-method-form" />;
-	},
-}));
-
-vi.mock("../pages/shippingPage/ShippingForm", () => ({
-	default: (props: any) => {
-		mockShippingForm(props);
-
-		return <div data-testid="shipping-form" />;
-	},
-}));
-
-vi.mock("../lib/deliveryTimes", () => ({
-	getVancouverDateTime: () => ({month: 1, day: 1}),
-}));
-
-function makeOrder(overrides: any = {}) {
-	return {
-		id: "order-1",
-		services: [{serviceDelivery: {title: "Self Pickup"}}],
-		customer: {
-			first_name: "Ada",
-			last_name: "Lovelace",
-			email: "ada@example.com",
-			addresses: [],
-		},
-		...overrides,
-	};
-}
-
-const workshopItem = {
-	product: {ClassificationName: "Workshops"},
-};
-
-const flowerItem = {
-	product: {ClassificationName: "Flower"},
-};
-
-function setCheckoutState(items: any[]) {
-	const order = makeOrder();
-	mockState = {
-		app: {
-			isInited: true,
-			order,
-			items,
-			stepper: {steps: [], filledSteps: ["contactInfo"]},
-		},
-	};
-	mockCheckoutData = {order, items};
-}
+const flowerItem = cartItemWith({product: {ClassificationName: "Flower"}});
 
 describe("checkout ticket policy regressions", () => {
 	beforeEach(() => {
-		vi.clearAllMocks();
+		vi.useFakeTimers({toFake: ["Date"], now: new Date("2026-07-08T15:00:00Z")});
+		stubCheckoutApi({
+			"/api/covaCustomer": () => Response.json({}),
+			"/api/covaCpn": () => Response.json([]),
+			"/api/deliveryTimes": () => Response.json([]),
+		});
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+		localStorage.clear();
 	});
 
 	it("does not offer pay-in-store for workshop ticket carts", async () => {
-		setCheckoutState([workshopItem]);
+		const order = orderWith({services: [pickupService()]});
+		const total = totalWith();
+		setLocalStorageCheckoutData({order, total});
 
-		render(<PaymentPage />);
-
-		await waitFor(() => {
-			expect(mockPaymentMethodForm).toHaveBeenCalledWith(
-				expect.objectContaining({
-					paymentPage: expect.objectContaining({
-						paymentMethods: expect.not.arrayContaining([
-							expect.objectContaining({
-								payment_method_id: PAY_IN_STORE_PAYMENT_METHOD,
-							}),
-						]),
-					}),
-				}),
-			);
+		renderCheckout(<PaymentPage />, {
+			app: {
+				order,
+				total,
+				items: [workshopItem],
+				stepper: stepperWith({currentStep: TCheckoutStep.paymentMethod}),
+			},
 		});
+
+		expect(await screen.findByRole("radio", {name: "Credit Card"})).toBeInTheDocument();
+		expect(screen.queryByRole("radio", {name: "Pay in store"})).not.toBeInTheDocument();
 	});
 
 	it("restricts workshop ticket carts to self pickup delivery", async () => {
-		setCheckoutState([workshopItem]);
-
-		render(<ShippingPage />);
-
-		await waitFor(() => {
-			expect(mockShippingForm).toHaveBeenCalledWith(
-				expect.objectContaining({
-					shippingPage: expect.objectContaining({
-						options: expect.objectContaining({
-							delivery: [SELF_PICKUP_INFO],
-						}),
-					}),
-				}),
-			);
+		renderCheckout(<ShippingPage />, {
+			app: {
+				order: orderWith(),
+				items: [workshopItem],
+				stepper: stepperWith({currentStep: TCheckoutStep.shippingAddress}),
+			},
 		});
+
+		const deliveryOptions = await screen.findAllByRole("radio");
+		expect(deliveryOptions).toHaveLength(1);
+		expect(deliveryOptions[0]).toHaveAccessibleName("In Store Pick Up");
 	});
 
 	it("continues to offer all delivery options for non-ticket carts", async () => {
-		setCheckoutState([flowerItem]);
-
-		render(<ShippingPage />);
-
-		await waitFor(() => {
-			expect(mockShippingForm).toHaveBeenCalledWith(
-				expect.objectContaining({
-					shippingPage: expect.objectContaining({
-						options: expect.objectContaining({
-							delivery: [SELF_PICKUP_INFO, DELIVERY_INFO, SHIPPING_DELIVERY_INFO],
-						}),
-					}),
-				}),
-			);
+		renderCheckout(<ShippingPage />, {
+			app: {
+				order: orderWith(),
+				items: [flowerItem],
+				stepper: stepperWith({currentStep: TCheckoutStep.shippingAddress}),
+			},
 		});
+
+		const deliveryOptions = await screen.findAllByRole("radio");
+		expect(deliveryOptions).toHaveLength(3);
+		expect(deliveryOptions[0]).toHaveAccessibleName("In Store Pick Up");
+		expect(deliveryOptions[1]).toHaveAccessibleName(/^Deliver order to your address/);
+		expect(deliveryOptions[2]).toHaveAccessibleName(/^Ship order to your address via Canada Post/);
 	});
 });
