@@ -1,119 +1,60 @@
-import {vi, type Mock} from "vitest";
-import {act, renderHook} from "@testing-library/react";
-import {useCreditCardPaymentOutcome} from "../hooks/useCreditCardPaymentOutcome";
-import {IOrderWithCustmAttr, ITotal, TPublishingStatus} from "../types/Order";
+import type {ReactNode} from "react";
+import {renderHook} from "@testing-library/react";
+import {Provider} from "react-redux";
 import {getCheckoutData, setLocalStorageCheckoutData} from "../hooks/checkoutData";
-import {CovaCartItem} from "../types/cart";
+import {useCreditCardPaymentOutcome} from "../hooks/useCreditCardPaymentOutcome";
+import {orderWith, totalWith} from "./checkoutPageTestUtils";
+import {createCheckoutStore} from "./checkoutTestHarness";
 
-const mockDispatch = vi.fn();
-
-vi.mock("../hooks/redux", () => ({
-	useAppDispatch: () => mockDispatch,
-}));
-
-vi.mock("../hooks/checkoutData", () => ({
-	getCheckoutData: vi.fn(),
-	setLocalStorageCheckoutData: vi.fn(),
-}));
-
-const makeOrder = (overrides: Partial<IOrderWithCustmAttr> = {}): IOrderWithCustmAttr => ({
-	id: "order-1",
-	status_id: null,
-	payment_method_id: null,
-	paid_at: null,
-	service_total_price: "0.00",
-	payment_mark_up: null,
-	total_price: "100.00",
-	discount_for_order: null,
-	tax_amount: "0.00",
-	publishing_status: TPublishingStatus.published,
-	created_at: "2026-05-23T00:00:00.000Z",
-	tax_calculations: null,
-	custom_attrs: {},
-	tip: "0.00",
-	...overrides,
-});
-
-const makeTotal = (overrides: Partial<ITotal> = {}): ITotal => ({
-	price: "100.00",
-	itemsSubTotal: {price: "100.00", qty: 1},
-	discount: "0",
-	tax: {totalTaxAmount: null, itemsWithTax: [], shipping: {}},
-	servicesSubTotal: {price: 0, qty: 0},
-	...overrides,
-});
+const renderPaymentOutcomeHook = (store: ReturnType<typeof createCheckoutStore>) =>
+	renderHook(() => useCreditCardPaymentOutcome(), {
+		wrapper: ({children}: {children: ReactNode}) => <Provider store={store}>{children}</Provider>,
+	});
 
 describe("useCreditCardPaymentOutcome", () => {
-	beforeEach(() => {
-		vi.clearAllMocks();
+	afterEach(() => {
+		localStorage.clear();
 	});
 
 	it("records approved credit-card PaymentOutcome in localStorage and Redux", () => {
-		const order = makeOrder();
-		const total = makeTotal();
-		const items: CovaCartItem[] = [];
-		(getCheckoutData as Mock).mockReturnValue({order, total, items});
+		const order = orderWith({total_price: "100.00", tip: "0.00"});
+		const total = totalWith({price: "100.00"});
+		setLocalStorageCheckoutData({order, total});
+		const store = createCheckoutStore({order, total});
+		const {result} = renderPaymentOutcomeHook(store);
 
-		const {result} = renderHook(() => useCreditCardPaymentOutcome());
-
-		let updated: {order: IOrderWithCustmAttr; total: ITotal} | undefined;
-		act(() => {
-			updated = result.current.recordApprovedPayment({
-				paidAt: "2026-05-23T12:00:00.000Z",
-				tip: "5",
-			});
+		const updated = result.current.recordApprovedPayment({
+			paidAt: "2026-05-23T12:00:00.000Z",
+			tip: "5",
 		});
 
-		expect(updated).toEqual({
+		const paidSession = {
 			order: expect.objectContaining({
 				paid_at: "2026-05-23T12:00:00.000Z",
 				tip: "5",
 				total_price: "105.00",
 			}),
 			total: expect.objectContaining({price: "105.00"}),
-		});
+		};
 
-		expect(setLocalStorageCheckoutData).toHaveBeenCalledWith({
-			order: expect.objectContaining({
-				paid_at: "2026-05-23T12:00:00.000Z",
-				tip: "5",
-				total_price: "105.00",
-			}),
-			total: expect.objectContaining({price: "105.00"}),
-			items,
-		});
-		expect(mockDispatch).toHaveBeenCalledWith(
-			expect.objectContaining({
-				type: "app/setOrder",
-				payload: expect.objectContaining({
-					paid_at: "2026-05-23T12:00:00.000Z",
-					tip: "5",
-					total_price: "105.00",
-				}),
-			})
-		);
-		expect(mockDispatch).toHaveBeenCalledWith(
-			expect.objectContaining({
-				type: "app/setTotal",
-				payload: expect.objectContaining({
-					price: "105.00",
-				}),
-			})
-		);
+		expect(updated).toEqual(paidSession);
+		expect(getCheckoutData()).toEqual({...paidSession, items: []});
+		expect(store.getState().app).toMatchObject(paidSession);
 	});
 
 	it("refuses to record an approved payment when the CheckoutSession has no order or total", () => {
-		(getCheckoutData as Mock).mockReturnValue({order: undefined, total: undefined, items: [] as CovaCartItem[]});
-		const {result} = renderHook(() => useCreditCardPaymentOutcome());
+		setLocalStorageCheckoutData({order: undefined, total: undefined});
+		const savedCheckoutData = getCheckoutData();
+		const store = createCheckoutStore();
+		const initialState = store.getState();
+		const {result} = renderPaymentOutcomeHook(store);
 
-		expect(() => {
-			result.current.recordApprovedPayment({
-				paidAt: "2026-05-23T12:00:00.000Z",
-				tip: "5",
-			});
-		}).toThrow("Cannot record credit-card payment outcome without an order and total.");
+		expect(() => result.current.recordApprovedPayment({
+			paidAt: "2026-05-23T12:00:00.000Z",
+			tip: "5",
+		})).toThrow("Cannot record credit-card payment outcome without an order and total.");
 
-		expect(setLocalStorageCheckoutData).not.toHaveBeenCalled();
-		expect(mockDispatch).not.toHaveBeenCalled();
+		expect(getCheckoutData()).toEqual(savedCheckoutData);
+		expect(store.getState()).toBe(initialState);
 	});
 });
