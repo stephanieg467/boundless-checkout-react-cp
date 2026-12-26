@@ -1,11 +1,11 @@
 import {cleanup, screen} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import {afterEach, expect, it, vi} from "vitest";
+import {afterEach, beforeEach, expect, it, vi} from "vitest";
 import StepRenderer from "../StepRenderer";
 import {setLocalStorageCheckoutData} from "../hooks/checkoutData";
 import {setCart} from "../hooks/getCartOrRetrieve";
 import {TCheckoutStep} from "../types/common";
-import {cartItemWith, orderWith, stepperWith} from "./checkoutPageTestUtils";
+import {cartItemWith, orderWith, pickupService, stepperWith} from "./checkoutPageTestUtils";
 import {renderCheckout, stubCheckoutApi} from "./checkoutTestHarness";
 
 const originalUrl = window.location.href;
@@ -18,6 +18,16 @@ const currentUrl = () => {
 	return `${pathname}${search}${hash}`;
 };
 
+beforeEach(() => {
+	stubCheckoutApi({
+		"/api/covaTaxes": () => Response.json("1.00"),
+		"/api/deliveryTimes": () => Response.json([]),
+		"/api/covaCpn": () => Response.json([]),
+		"/api/covaCustomer": () => Response.json({}),
+	});
+	setCart({id: "cart-1", items: [cartItemWith()], total: {qty: 1, total: "10.00"}});
+});
+
 afterEach(() => {
 	cleanup();
 	vi.unstubAllGlobals();
@@ -26,16 +36,28 @@ afterEach(() => {
 	document.title = originalTitle;
 });
 
+it("moves a restored session's URL to its current step on load, keeping the coupon query and hash", async () => {
+	setLocalStorageCheckoutData({order: orderWith({services: [pickupService()]}), total: undefined});
+	window.history.replaceState(null, "", "/checkout?coupon=save#summary");
+
+	renderCheckout(<StepRenderer />, {
+		app: {
+			isInited: false,
+			cartId: "cart-1",
+			stepper: stepperWith({
+				currentStep: TCheckoutStep.paymentMethod,
+				filledSteps: [TCheckoutStep.contactInfo, TCheckoutStep.shippingAddress],
+			}),
+		},
+	});
+
+	await screen.findByRole("heading", {name: "Payment details"});
+	expect(currentUrl()).toBe("/checkout/payment?coupon=save#summary");
+});
+
 it("keeps the restored shipping warning, coupon query and hash through redirects until payment, initializing once", async () => {
 	const user = userEvent.setup();
 	const onCheckoutInited = vi.fn();
-	stubCheckoutApi({
-		"/api/covaTaxes": () => Response.json("1.00"),
-		"/api/deliveryTimes": () => Response.json([]),
-		"/api/covaCpn": () => Response.json([]),
-		"/api/covaCustomer": () => Response.json({}),
-	});
-	setCart({id: "cart-1", items: [cartItemWith()], total: {qty: 1, total: "10.00"}});
 	setLocalStorageCheckoutData({order: orderWith({services: []}), total: undefined});
 	window.history.replaceState(null, "", "/checkout/payment?coupon=save#summary");
 
