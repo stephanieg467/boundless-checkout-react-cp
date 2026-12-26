@@ -26,7 +26,7 @@ import {
 	SHIPPING_DELIVERY_INFO,
 } from "../../constants";
 import {getCheckoutData, setLocalStorageCheckoutData} from "../../hooks/checkoutData";
-import type {DeliveryQuoteRequest, DeliveryQuoteResponse} from "../../lib/deliveryQuote";
+import type {DeliveryQuoteResponse} from "../../lib/deliveryQuote";
 import type {DeliveryTimeSlot} from "../../lib/deliveryTimes";
 import type {CovaCartItem} from "../../types/cart";
 import {TCheckoutStep} from "../../types/common";
@@ -123,9 +123,10 @@ const setup = ({
 		},
 	});
 
-	const quotedAddresses = () => deliveryQuote.mock.calls.map(
-		([requestBody]): DeliveryQuoteRequest => JSON.parse(requestBody),
-	);
+	const expectQuotedAddresses = (expected: unknown[]) => {
+		const quotedAddresses: unknown[] = deliveryQuote.mock.calls.map(([requestBody]) => JSON.parse(requestBody));
+		expect(quotedAddresses).toEqual(expected);
+	};
 
 	const expectNothingSaved = () => {
 		expect(getCheckoutData()).toEqual(savedBefore);
@@ -142,7 +143,7 @@ const setup = ({
 		return savedCheckout();
 	};
 
-	return {store, quotedAddresses, expectNothingSaved, continueToPayment};
+	return {store, deliveryQuote, expectQuotedAddresses, expectNothingSaved, continueToPayment};
 };
 
 const savedCheckout = () => {
@@ -222,7 +223,7 @@ describe("ShippingForm checkout address persistence", () => {
 	});
 
 	it("hides an old saved quote from slot prices while editing a Delivery address", async () => {
-		const {quotedAddresses} = setup({
+		const {expectQuotedAddresses} = setup({
 			order: {
 				services: [deliveryService()],
 				custom_attrs: {deliveryQuote: {fee: "6.00", zoneLabel: "Naramata", quotedAt: Date.now()}},
@@ -237,7 +238,7 @@ describe("ShippingForm checkout address persistence", () => {
 		fillAddress(address, {city: "Naramata", zip: "V0H 1N0"});
 		await waitFor(() => expect(address.getByLabelText(/^City/)).toHaveValue("Naramata"));
 		expect(deliveryTimeSelector()).not.toHaveTextContent("$6.00");
-		expect(quotedAddresses()).toEqual([]);
+		expectQuotedAddresses([]);
 	});
 
 	it.each([
@@ -286,7 +287,7 @@ describe("ShippingForm checkout address persistence", () => {
 	});
 
 	it("persists the Delivery fee when the selected regular delivery time applies the fee", async () => {
-		const {continueToPayment, quotedAddresses} = setup({order: {services: [deliveryService()]}});
+		const {continueToPayment, expectQuotedAddresses} = setup({order: {services: [deliveryService()]}});
 		fillAddress(addressSection("Delivery address"));
 		await chooseDeliveryTime(PAID_SLOT);
 
@@ -298,7 +299,7 @@ describe("ShippingForm checkout address persistence", () => {
 			fee: "6.00", zoneLabel: "Naramata", quotedAt: Date.now(),
 		});
 		expect(saved.order.custom_attrs.freeShippingApplied).toBe(false);
-		expect(quotedAddresses()).toEqual([
+		expectQuotedAddresses([
 			{street: "123 Main St", unit: "", city: "Penticton", province: "BC", postalCode: "V2A 1A1"},
 		]);
 	});
@@ -378,7 +379,7 @@ describe("ShippingForm checkout address persistence", () => {
 	});
 
 	it("quotes a non-Penticton BC address again on every Delivery submit, never on field edits", async () => {
-		const {continueToPayment, quotedAddresses} = setup({
+		const {continueToPayment, deliveryQuote, expectQuotedAddresses} = setup({
 			order: {
 				services: [deliveryService()],
 				custom_attrs: {deliveryQuote: {fee: "4.00", zoneLabel: "Old", quotedAt: Date.now()}},
@@ -388,24 +389,24 @@ describe("ShippingForm checkout address persistence", () => {
 
 		const address = addressSection("Delivery address");
 		fillAddress(address, {city: "Naramata", zip: "V0H 1N0"});
-		expect(quotedAddresses()).toEqual([]);
+		expectQuotedAddresses([]);
 
 		await continueToPayment();
 		fireEvent.change(address.getByLabelText(/^Address/), {target: {value: "2 New St"}});
-		expect(quotedAddresses()).toHaveLength(1);
+		expect(deliveryQuote).toHaveBeenCalledTimes(1);
 
 		fireEvent.click(continueButton());
 		await waitFor(() => {
 			expect(savedCheckout().order.customer?.addresses[0].address_line_1).toBe("2 New St");
 		});
-		expect(quotedAddresses()).toEqual([
+		expectQuotedAddresses([
 			expect.objectContaining({street: "123 Main St", city: "Naramata", postalCode: "V0H 1N0"}),
 			expect.objectContaining({street: "2 New St", city: "Naramata", postalCode: "V0H 1N0"}),
 		]);
 	});
 
 	it("rejects a non-BC Delivery postal code before requesting a quote", async () => {
-		const {expectNothingSaved, quotedAddresses} = setup({
+		const {expectNothingSaved, expectQuotedAddresses} = setup({
 			order: {services: [deliveryService()]},
 			items: [dropShipItem],
 		});
@@ -419,7 +420,7 @@ describe("ShippingForm checkout address persistence", () => {
 		expect(address.getByLabelText(/^Postal code/)).toHaveAccessibleDescription(
 			"Delivery is only available within British Columbia. Please enter a valid BC postal code.",
 		);
-		expect(quotedAddresses()).toEqual([]);
+		expectQuotedAddresses([]);
 		expectNothingSaved();
 	});
 
@@ -454,7 +455,7 @@ describe("ShippingForm checkout address persistence", () => {
 	it("accepts a corrected address into Formik before re-quoting and saves only after ok", async () => {
 		const correctedAddress = {street: "385 Martin St", unit: "2", city: "Naramata", province: "BC", postalCode: "V0H 1N0"};
 
-		const {expectNothingSaved, quotedAddresses, store} = setup({
+		const {expectNothingSaved, expectQuotedAddresses, store} = setup({
 			order: {services: [deliveryService()]},
 			deliveryQuote: vi.fn<CheckoutApiHandler>(quoteReply(localQuote))
 				.mockImplementationOnce(quoteReply({status: "needs_confirmation", address: correctedAddress})),
@@ -472,7 +473,7 @@ describe("ShippingForm checkout address persistence", () => {
 		await waitFor(() => {
 			expect(store.getState().app.stepper?.currentStep).toBe(TCheckoutStep.paymentMethod);
 		});
-		expect(quotedAddresses()).toEqual([
+		expectQuotedAddresses([
 			expect.objectContaining({street: "123 Main St"}),
 			correctedAddress,
 		]);
@@ -490,7 +491,7 @@ describe("ShippingForm checkout address persistence", () => {
 	});
 
 	it("clears quote feedback when the address is edited without making another quote request", async () => {
-		const {expectNothingSaved, quotedAddresses} = setup({
+		const {expectNothingSaved, deliveryQuote} = setup({
 			order: {services: [deliveryService()]},
 			deliveryQuote: vi.fn<CheckoutApiHandler>(quoteReply({status: "unverifiable"})),
 		});
@@ -503,12 +504,12 @@ describe("ShippingForm checkout address persistence", () => {
 
 		fireEvent.change(address.getByLabelText(/^Address/), {target: {value: "2 Edited St"}});
 		await waitFor(() => expect(quoteFeedbackAction()).not.toBeInTheDocument());
-		expect(quotedAddresses()).toHaveLength(1);
+		expect(deliveryQuote).toHaveBeenCalledTimes(1);
 		expectNothingSaved();
 	});
 
 	it("drops a stale quote on Pickup submit without requesting another", async () => {
-		const {continueToPayment, quotedAddresses} = setup({
+		const {continueToPayment, expectQuotedAddresses} = setup({
 			order: {
 				services: [pickupService()],
 				custom_attrs: {deliveryQuote: {fee: "6.00", zoneLabel: "Old", quotedAt: 1}},
@@ -518,7 +519,7 @@ describe("ShippingForm checkout address persistence", () => {
 		const saved = await continueToPayment();
 
 		expect(saved.order.custom_attrs).not.toHaveProperty("deliveryQuote");
-		expect(quotedAddresses()).toEqual([]);
+		expectQuotedAddresses([]);
 	});
 
 	it("allows Shipping to an address outside the delivery range without storing a quote", async () => {
@@ -541,7 +542,7 @@ describe("ShippingForm checkout address persistence", () => {
 		const firstQuote = Promise.withResolvers<Response>();
 		const secondQuote = Promise.withResolvers<Response>();
 
-		const {continueToPayment, expectNothingSaved, quotedAddresses} = setup({
+		const {continueToPayment, expectNothingSaved, deliveryQuote, expectQuotedAddresses} = setup({
 			order: {services: [shippingService()]},
 			deliveryQuote: vi.fn<CheckoutApiHandler>(
 				quoteReply({status: "ok", fee: "8.00", zoneLabel: "Current zone", distanceKm: 12}),
@@ -553,7 +554,7 @@ describe("ShippingForm checkout address persistence", () => {
 		const shippingAddress = addressSection("Shipping address");
 		fillAddress(shippingAddress);
 		fireEvent.click(continueButton());
-		await waitFor(() => expect(quotedAddresses()).toHaveLength(1));
+		await waitFor(() => expect(deliveryQuote).toHaveBeenCalledTimes(1));
 		expect(continueButton()).toBeDisabled();
 
 		fireEvent.change(shippingAddress.getByLabelText(/^Address/), {target: {value: "2 Edited St"}});
@@ -565,7 +566,7 @@ describe("ShippingForm checkout address persistence", () => {
 		expectNothingSaved();
 
 		fireEvent.click(continueButton());
-		await waitFor(() => expect(quotedAddresses()).toHaveLength(2));
+		await waitFor(() => expect(deliveryQuote).toHaveBeenCalledTimes(2));
 		expect(continueButton()).toBeDisabled();
 		fireEvent.click(screen.getByRole("radio", {name: DELIVERY_OPTION}));
 		await chooseDeliveryTime(PAID_SLOT);
@@ -577,7 +578,7 @@ describe("ShippingForm checkout address persistence", () => {
 		expectNothingSaved();
 
 		const {order} = await continueToPayment();
-		expect(quotedAddresses()).toEqual([
+		expectQuotedAddresses([
 			expect.objectContaining({street: "123 Main St"}),
 			expect.objectContaining({street: "2 Edited St"}),
 			expect.objectContaining({street: "2 Edited St"}),
@@ -592,7 +593,7 @@ describe("ShippingForm checkout address persistence", () => {
 	});
 
 	it("blocks in-range Shipping then saves a fresh Delivery quote after switching and choosing a delivery time", async () => {
-		const {continueToPayment, expectNothingSaved, quotedAddresses} = setup({
+		const {continueToPayment, expectNothingSaved, deliveryQuote} = setup({
 			order: {services: [shippingService()]},
 			deliveryQuote: vi.fn<CheckoutApiHandler>(
 				quoteReply({status: "ok", fee: "9.00", zoneLabel: "Fresh zone", distanceKm: 25}),
@@ -614,7 +615,7 @@ describe("ShippingForm checkout address persistence", () => {
 
 		const saved = await continueToPayment();
 
-		expect(quotedAddresses()).toHaveLength(2);
+		expect(deliveryQuote).toHaveBeenCalledTimes(2);
 		expect(saved.order.services?.[0].service_id).toBe(DELIVERY_ID);
 		expect(saved.order.delivery_time).toBe(PAID_SLOT);
 		expect(saved.order.custom_attrs.deliveryQuote).toEqual({

@@ -14,7 +14,7 @@ import {
 } from "../../__tests__/checkoutTestHarness";
 import {getCheckoutData, setLocalStorageCheckoutData} from "../../hooks/checkoutData";
 import {getCartOrRetrieve, setCart} from "../../hooks/getCartOrRetrieve";
-import type {Cart, CovaCartItem} from "../../types/cart";
+import type {Cart} from "../../types/cart";
 import type {IOrderWithCustmAttr, ITotal} from "../../types/Order";
 import CartDiscountForm from "./CartDiscountForm";
 
@@ -64,9 +64,6 @@ const submitCoupon = async () => {
 	await user.click(screen.getByRole("button", {name: "Apply"}));
 };
 
-const taxedItems = (covaTaxes: ReturnType<typeof vi.fn<CheckoutApiHandler>>): CovaCartItem[] =>
-	JSON.parse(covaTaxes.mock.lastCall?.[0] ?? "{}").cartItems;
-
 describe("CartDiscountForm", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
@@ -104,16 +101,22 @@ describe("CartDiscountForm", () => {
 		await submitCoupon();
 		await waitFor(() => expect(store.getState().app.total?.discount).toBe("20.79"));
 
-		const allocatedItems = taxedItems(covaTaxes);
-		expect(allocatedItems.map(({total}) => total)).toEqual(["26.03", "27.94", "29.21"]);
-		expect(allocatedItems.map(({product}) => product.couponPrice)).toEqual(["26.03", "27.94", "29.21"]);
+		const taxRequest: unknown = JSON.parse(covaTaxes.mock.lastCall?.[0] ?? "null");
+		expect(taxRequest).toMatchObject({
+			cartItems: [
+				{total: "26.03", product: {couponPrice: "26.03"}},
+				{total: "27.94", product: {couponPrice: "27.94"}},
+				{total: "29.21", product: {couponPrice: "29.21"}},
+			],
+		});
 
-		expect(getCartOrRetrieve()).toMatchObject({
+		const savedCart = getCartOrRetrieve();
+		expect(savedCart).toMatchObject({
 			id: "current-cart",
 			total: {total: "83.18"},
 			taxAmount: 4.46,
-			items: allocatedItems,
 		});
+		expect(taxRequest).toEqual({cartItems: savedCart?.items});
 
 		const saved = getCheckoutData();
 		expect(saved?.order).toMatchObject({
@@ -153,10 +156,9 @@ describe("CartDiscountForm", () => {
 		await submitCoupon();
 		await waitFor(() => expect(store.getState().app.total?.discount).toBe("30.00"));
 
-		expect(taxedItems(covaTaxes)[0]).toMatchObject({
-			qty: 3,
-			total: "0.00",
-			product: {couponPrice: "0"},
+		const taxRequest: unknown = JSON.parse(covaTaxes.mock.lastCall?.[0] ?? "null");
+		expect(taxRequest).toMatchObject({
+			cartItems: [{qty: 3, total: "0.00", product: {couponPrice: "0"}}],
 		});
 		expect(getCartOrRetrieve()?.items?.[0].total).toBe("0.00");
 		expect(getCheckoutData()).toMatchObject({
