@@ -1,6 +1,5 @@
 import typescript from '@rollup/plugin-typescript';
 import css from 'rollup-plugin-import-css';
-import packageJson from './package.json';
 import {nodeResolve} from '@rollup/plugin-node-resolve';
 import commonjs from '@rollup/plugin-commonjs';
 import {babel} from '@rollup/plugin-babel';
@@ -17,6 +16,7 @@ export default {
 		}),
 		typescript({
 			tsconfig: './tsconfig.json',
+			declarationDir: 'dist',
 			include: ["src/**/*"],
 			exclude: ["src/**/*.test.*", "src/__tests__/**", "src/setupTests.ts"],
 		}),
@@ -31,12 +31,16 @@ export default {
 	],
 	output: [
 		{
-			file: packageJson.main,
+			dir: 'dist',
+			entryFileNames: 'index.js',
+			chunkFileNames: 'chunks/[name]-[hash].js',
 			format: 'cjs',
 			sourcemap: true,
 		},
 		{
-			file: packageJson.module,
+			dir: 'dist',
+			entryFileNames: 'index.esm.js',
+			chunkFileNames: 'chunks/[name]-[hash].esm.js',
 			format: 'esm',
 			sourcemap: true,
 		},

@@ -4,7 +4,7 @@ import {
 	PaymentOutcomeError,
 	PaymentValidationError,
 } from "../../lib/paymentOutcome";
-import {useCallback, useEffect, useRef, useState} from "react";
+import {lazy, Suspense, useCallback, useEffect, useRef, useState} from "react";
 import {Form, Formik, FormikErrors, FormikHelpers, FormikProps} from "formik";
 import {
 	Typography,
@@ -24,6 +24,7 @@ import {
 import DoneIcon from "@mui/icons-material/Done";
 import {useAppDispatch, useAppSelector} from "../../hooks/redux";
 import ExtraErrors from "../../components/ExtraErrors";
+import Loading from "../../components/Loading";
 import {useTranslation} from "react-i18next";
 import type {IPaymentPageData} from "./types";
 import type {IPaymentMethod} from "../../types/Order";
@@ -49,8 +50,12 @@ import {useCartHasTickets} from "../../lib/products";
 import {hasDeliveryId, hasShipping} from "../../lib/shipping";
 import {scrollCheckoutToTop} from "../../lib/scrollCheckout";
 import {useCheckoutConfig} from "../../contexts/CheckoutConfigContext";
-import PayHQ, {PayHQHandle} from "./PayHQ/PayHQ";
+import type {PayHQHandle} from "./PayHQ/PayHQ";
+import {loadPayHQ} from "./PayHQ/loadPayHQ";
+import PayHQErrorBoundary from "./PayHQ/PayHQErrorBoundary";
 import {useCreditCardPaymentOutcome} from "../../hooks/useCreditCardPaymentOutcome";
+
+const PayHQ = lazy(loadPayHQ);
 
 const paymentFormFieldOrder: Array<keyof IPaymentMethodFormValues> = [
 	"payment_method_id",
@@ -315,16 +320,20 @@ export default function PaymentMethodForm({
 							setIsPaymentApproved={setIsPaymentApproved}
 						/>
 						{showPayHQ && (
-							<PayHQ
-								ref={payHQRef}
-								order={order}
-								total={total}
-								items={items}
-								tip={values.tip}
-								onPaymentFailed={(error) =>
-									formikProps.setStatus({serverError: error})
-								}
-							/>
+							<PayHQErrorBoundary>
+								<Suspense fallback={<Loading />}>
+									<PayHQ
+										ref={payHQRef}
+										order={order}
+										total={total}
+										items={items}
+										tip={values.tip}
+										onPaymentFailed={(error) =>
+											formikProps.setStatus({serverError: error})
+										}
+									/>
+								</Suspense>
+							</PayHQErrorBoundary>
 						)}
 						{formikProps.status?.serverError && (
 							<Alert severity="error" sx={{mb: 2}}>
@@ -545,12 +554,12 @@ const useSavePaymentMethod = (
 					...checkoutDataOrder,
 					paymentMethod: selectedPaymentMethod,
 					tip: tip ? parseLenientAmount(tip).toString() : "0",
-					payment_method_id: payment_method_id,
+					payment_method_id: payment_method_id ?? null,
 					custom_attrs: {
 						...checkoutDataOrder.custom_attrs,
 						checkoutCompleted: true,
 					},
-				} as IOrderWithCustmAttr;
+				};
 
 				if (tip) {
 					updatedOrder = {

@@ -22,6 +22,7 @@ import {getCheckoutStepWarning} from "../../lib/checkoutGuards";
 import type {TOnThankYouPage} from "../../redux/reducers/app";
 import {TCheckoutStep} from "../../types/common";
 import type {IOrderWithCustmAttr, IPaymentMethod} from "../../types/Order";
+import {loadPayHQ} from "./PayHQ/loadPayHQ";
 import PaymentMethodForm from "./PaymentMethodForm";
 
 const PAID_AT = "2026-05-23T12:00:00.000Z";
@@ -112,6 +113,8 @@ const expectCompletionAttempts = async (
 	expect(onThankYouPage).toHaveBeenCalledTimes(attempts);
 };
 
+const findCardForm = () => screen.findByRole("heading", {name: "Payment details"});
+
 const payButton = () => screen.getByRole("button", {name: "Pay and complete order"});
 
 const completeButton = () => screen.getByRole("button", {name: "Complete order"});
@@ -124,6 +127,9 @@ const completedOrder = (order: Partial<IOrderWithCustmAttr> = {}) => expect.obje
 });
 
 describe("PaymentMethodForm shared PayHQ submit button", () => {
+	// The first import of the card form can outlast Testing Library's one-second wait.
+	beforeAll(() => loadPayHQ());
+
 	beforeEach(() => {
 		vi.useFakeTimers({shouldAdvanceTime: true});
 		Element.prototype.scrollIntoView = vi.fn();
@@ -143,7 +149,7 @@ describe("PaymentMethodForm shared PayHQ submit button", () => {
 		const user = setupUser();
 		const {store, payfirmaSale, onThankYouPage} = setup();
 
-		expect(screen.getByRole("heading", {name: "Payment details"})).toBeInTheDocument();
+		expect(await findCardForm()).toBeInTheDocument();
 		expect(screen.getAllByRole("button", {name: /pay|complete/i})).toEqual([payButton()]);
 
 		await user.click(payButton());
@@ -168,6 +174,8 @@ describe("PaymentMethodForm shared PayHQ submit button", () => {
 			}),
 		});
 
+		await findCardForm();
+
 		await user.clear(screen.getByRole("spinbutton", {name: "Tip"}));
 		await user.paste("5");
 		await user.click(payButton());
@@ -187,6 +195,7 @@ describe("PaymentMethodForm shared PayHQ submit button", () => {
 	it("does not revalidate delivery_time from the latest persisted order before submitting PayHQ payment", async () => {
 		const user = setupUser();
 		const {payfirmaSale, onThankYouPage} = setup({order: makeOrder({services: [pickupService()]})});
+		await findCardForm();
 
 		// Simulate persisted checkout data changing from pickup to Delivery after render.
 		saveOrder(makeOrder({
@@ -212,6 +221,8 @@ describe("PaymentMethodForm shared PayHQ submit button", () => {
 			order: makeOrder({services: [deliveryService()]}),
 		});
 
+		await findCardForm();
+
 		await user.click(payButton());
 
 		await expectRedirectedTo(TCheckoutStep.shippingAddress);
@@ -223,6 +234,7 @@ describe("PaymentMethodForm shared PayHQ submit button", () => {
 		const user = setupUser();
 		const earlierPaidAt = "2026-05-23T11:30:00.000Z";
 		const {payfirmaSale, onThankYouPage} = setup({order: makeOrder({paid_at: null})});
+		await findCardForm();
 
 		// Simulate another completion path recording payment after render but before click.
 		saveOrder(makeOrder({paid_at: earlierPaidAt}));
@@ -239,6 +251,7 @@ describe("PaymentMethodForm shared PayHQ submit button", () => {
 	it("blocks credit-card payment when the latest persisted customer is incomplete", async () => {
 		const user = setupUser();
 		const {payfirmaSale, onThankYouPage, expectRedirectedTo} = setup();
+		await findCardForm();
 
 		// Simulate persisted checkout data becoming stale after render but before payment submission.
 		saveOrder(makeOrder({customer: makeCustomer({phone: ""})}));
@@ -253,6 +266,7 @@ describe("PaymentMethodForm shared PayHQ submit button", () => {
 	it("blocks credit-card payment when latest persisted contact is complete but shipping is incomplete", async () => {
 		const user = setupUser();
 		const {payfirmaSale, onThankYouPage, expectRedirectedTo} = setup();
+		await findCardForm();
 
 		// Simulate persisted checkout data changing after render; the submit guard must read this order.
 		saveOrder(makeOrder({
@@ -276,6 +290,8 @@ describe("PaymentMethodForm shared PayHQ submit button", () => {
 				.mockRejectedValueOnce(new Error("temporary checkout failure")),
 		});
 
+		await findCardForm();
+
 		await user.click(payButton());
 
 		expect(await screen.findByText(COMPLETION_FAILED)).toBeInTheDocument();
@@ -298,6 +314,8 @@ describe("PaymentMethodForm shared PayHQ submit button", () => {
 			onThankYouPage: vi.fn<TOnThankYouPage>(async () => {})
 				.mockRejectedValueOnce(new Error("temporary checkout failure")),
 		});
+
+		await findCardForm();
 
 		await user.click(payButton());
 		expect(await screen.findByText(COMPLETION_FAILED)).toBeInTheDocument();
@@ -361,6 +379,8 @@ describe("PaymentMethodForm shared PayHQ submit button", () => {
 			payfirmaSale: vi.fn<CheckoutApiHandler>(() => Response.json({message: "Card declined"}, {status: 402})),
 		});
 
+		await findCardForm();
+
 		await user.click(payButton());
 
 		expect(await screen.findByRole("alert")).toHaveTextContent("Card declined");
@@ -379,6 +399,8 @@ describe("PaymentMethodForm shared PayHQ submit button", () => {
 				return approveSale(requestBody);
 			}),
 		});
+
+		await findCardForm();
 
 		await user.click(payButton());
 
@@ -399,6 +421,8 @@ describe("PaymentMethodForm shared PayHQ submit button", () => {
 			order: makeOrder({delivery_time: "10am - 11am", services: [deliveryService()]}),
 		});
 
+		await findCardForm();
+
 		const tipInput = screen.getByRole("spinbutton", {name: "Tip"});
 		await user.clear(tipInput);
 		await user.paste("-5");
@@ -414,6 +438,7 @@ describe("PaymentMethodForm shared PayHQ submit button", () => {
 		const user = setupUser();
 		vi.spyOn(console, "error").mockImplementation(() => {});
 		const {onThankYouPage} = setup({order: makeOrder({paid_at: PAID_AT})});
+		await findCardForm();
 
 		saveOrder(makeOrder({paid_at: PAID_AT, tip: "5"}));
 

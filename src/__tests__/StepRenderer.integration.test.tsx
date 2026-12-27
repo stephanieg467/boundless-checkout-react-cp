@@ -1,9 +1,10 @@
 import {cleanup, screen} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import {afterEach, beforeEach, expect, it, vi} from "vitest";
+import {afterEach, beforeAll, beforeEach, expect, it, vi} from "vitest";
 import StepRenderer from "../StepRenderer";
 import {setLocalStorageCheckoutData} from "../hooks/checkoutData";
 import {setCart} from "../hooks/getCartOrRetrieve";
+import {loadPayHQ} from "../pages/paymentPage/PayHQ/loadPayHQ";
 import {TCheckoutStep} from "../types/common";
 import {cartItemWith, orderWith, pickupService, stepperWith} from "./checkoutPageTestUtils";
 import {renderCheckout, stubCheckoutApi} from "./checkoutTestHarness";
@@ -17,6 +18,9 @@ const currentUrl = () => {
 
 	return `${pathname}${search}${hash}`;
 };
+
+// The first import of the card form can outlast Testing Library's one-second wait.
+beforeAll(() => loadPayHQ());
 
 beforeEach(() => {
 	stubCheckoutApi({
