@@ -1,872 +1,711 @@
+import {fireEvent, screen, waitFor, within} from "@testing-library/react";
 import {vi} from "vitest";
-import React from "react";
-import {act, fireEvent, render, screen, waitFor, within} from "@testing-library/react";
-import ShippingForm from "./ShippingForm";
 import {
+	cartItemWith,
+	completeCustomer,
+	completeShippingAddress,
+	deliveryService,
+	orderWith,
+	pickupService,
+	shippingService,
+	stepperWith,
+	totalWith,
+} from "../../__tests__/checkoutPageTestUtils";
+import {
+	renderCheckout,
+	stubCheckoutApi,
+	type CheckoutApiHandler,
+} from "../../__tests__/checkoutTestHarness";
+import {
+	CREDIT_CARD_PAYMENT_METHOD,
 	DELIVERY_ID,
 	DELIVERY_INFO,
 	SELF_PICKUP_ID,
 	SELF_PICKUP_INFO,
 	SHIPPING_COST,
-	SHIPPING_DELIVERY_ID,
 	SHIPPING_DELIVERY_INFO,
 } from "../../constants";
-import {TCheckoutStep} from "../../types/common";
-import {requestDeliveryQuote} from "../../lib/deliveryQuote";
+import {getCheckoutData, setLocalStorageCheckoutData} from "../../hooks/checkoutData";
 import type {DeliveryQuoteResponse} from "../../lib/deliveryQuote";
-import {TAddressType} from "../../types/shippingForm";
-import type {ICheckoutShippingPageData} from "../../types/shippingForm";
+import type {DeliveryTimeSlot} from "../../lib/deliveryTimes";
+import type {CovaCartItem} from "../../types/cart";
+import {TCheckoutStep} from "../../types/common";
+import type {IOrderWithCustmAttr, ITotal} from "../../types/Order";
+import {TAddressType, type ICheckoutShippingPageData} from "../../types/shippingForm";
+import ShippingForm from "./ShippingForm";
 
-vi.mock("../../lib/deliveryQuote", async () => ({
-	...await vi.importActual<typeof import("../../lib/deliveryQuote")>("../../lib/deliveryQuote"),
-	requestDeliveryQuote: vi.fn(),
-}));
+const PAID_SLOT = "10am - 11am";
 
-const mockRequestDeliveryQuote = vi.mocked(requestDeliveryQuote);
+const FREE_SLOT = "12pm - 1pm";
 
-const originalFetch = global.fetch;
+const PICKUP_OPTION = /^In Store Pick Up/;
 
-const mockDispatch = vi.fn();
+const DELIVERY_OPTION = /^Deliver order to your address/;
 
-let mockState: any = {};
+const wednesdayDeliveryTimes: DeliveryTimeSlot[] = [
+	{days: ["Wednesday"], timeStart: "10:00", timeEnd: "11:00", applyDeliveryFee: true},
+	{days: ["Wednesday"], timeStart: "12:00", timeEnd: "13:00", applyDeliveryFee: false},
+];
 
-let mockCheckoutData: any = {};
+const asapDeliveryTimes = (applyDeliveryFee: boolean): DeliveryTimeSlot[] => [
+	{
+		days: ["Wednesday"],
+		timeStart: "10:00",
+		timeEnd: "11:00",
+		applyDeliveryFee,
+		asapDeliveryAvailable: true,
+	},
+];
 
-const mockSetLocalStorageCheckoutData = vi.fn();
+const regularItem = cartItemWith();
 
-type MockDeliveryTimes = {
-	isNextDay: boolean;
-	times: Array<{
-		label: string;
-		applyDeliveryFee: boolean;
-		asapDeliveryAvailable?: boolean;
-	}>;
-};
-
-const defaultDeliveryTimes: MockDeliveryTimes = {
-	isNextDay: false,
-	times: [
-		{label: "10:00 AM", applyDeliveryFee: true},
-		{label: "12:00 PM", applyDeliveryFee: false},
-	],
-};
-
-let mockDeliveryTimes: MockDeliveryTimes = defaultDeliveryTimes;
-
-const setAsapDeliveryTime = (applyDeliveryFee: boolean) => {
-	mockDeliveryTimes = {
-		isNextDay: false,
-		times: [
-			{
-				label: "ASAP",
-				applyDeliveryFee,
-				asapDeliveryAvailable: true,
-			},
-		],
-	};
-};
-
-vi.mock("../../hooks/redux", () => ({
-	useAppSelector: (selector: any) => selector(mockState),
-	useAppDispatch: () => mockDispatch,
-}));
-
-vi.mock("../../hooks/checkoutData", () => ({
-	getCheckoutData: () => mockCheckoutData,
-	setLocalStorageCheckoutData: (data: any) =>
-		mockSetLocalStorageCheckoutData(data),
-}));
-
-vi.mock("react-i18next", () => ({
-	useTranslation: () => ({t: (key: string) => key}),
-}));
-
-vi.mock("../../components/CheckoutStepWarning", () => ({default: () => null}));
-
-vi.mock("../../components/ExtraErrors", () => ({default: () => null}));
-
-vi.mock("../../lib/products", async () => {
-	const actual = await vi.importActual<typeof import("../../lib/products")>("../../lib/products");
-
-	return {...actual, useCartHasTickets: () => false};
-});
-
-vi.mock("../../hooks/useDeliveryTimes", () => ({
-	useDeliveryTimes: () => ({
-		isLoading: false,
-		isError: false,
-		data: mockDeliveryTimes,
-	}),
-}));
-
-vi.mock("./shippingForm/DeliverySelector", async () => {
-	const {useFormikContext} = await vi.importActual<typeof import("formik")>("formik");
-
-	const {
-		DELIVERY_ID: deliveryId,
-		SELF_PICKUP_ID: selfPickupId,
-		SHIPPING_DELIVERY_ID: shippingDeliveryId,
-	} = await vi.importActual<typeof import("../../constants")>("../../constants");
-
-	function MockDeliverySelector() {
-		const {values, handleChange} = useFormikContext<{delivery_id: number}>();
-
-		return (
-			<label>
-				Delivery method
-				<select
-					name="delivery_id"
-					value={values.delivery_id}
-					onChange={handleChange}
-				>
-					<option value={String(selfPickupId)}>Self Pickup</option>
-					<option value={String(deliveryId)}>Delivery</option>
-					<option value={String(shippingDeliveryId)}>Shipping</option>
-				</select>
-			</label>
-		);
-	}
-
-	return {default: MockDeliverySelector};
-});
-
-vi.mock("./shippingForm/AddressesFields", async () => {
-	const {useFormikContext} = await vi.importActual<typeof import("formik")>("formik");
-
-	const requiredAddressFields = [
-		{field: "first_name", label: "first name"},
-		{field: "last_name", label: "last name"},
-		{field: "address_line_1", label: "address line 1"},
-		{field: "address_line_2", label: "unit"},
-		{field: "zip", label: "zip"},
-		{field: "city", label: "city"},
-		{field: "state", label: "state"},
-	];
-
-	function MockAddressesFields() {
-		const {values, handleChange} = useFormikContext<Record<string, Record<string, string>>>();
-
-		const renderRequiredFields = (prefix: string, labelPrefix: string) =>
-			requiredAddressFields.map(({field, label}) => {
-				const id = `${prefix.replace("_address", "")}-${field.replaceAll("_", "-")}`;
-
-				return (
-					<div key={`${prefix}.${field}`}>
-						<label htmlFor={id}>{`${labelPrefix} ${label}`}</label>
-						<input
-							id={id}
-							name={`${prefix}.${field}`}
-							required={field !== "address_line_2"}
-							value={values[prefix]?.[field] ?? ""}
-							onChange={handleChange}
-						/>
-					</div>
-				);
-			});
-
-		return (
-			<div>
-				{renderRequiredFields("shipping_address", "Shipping")}
-				{renderRequiredFields("billing_address", "Billing")}
-			</div>
-		);
-	}
-
-	return {default: MockAddressesFields};
-});
-
-const cartItem = (isDropShip = false) => ({
+const dropShipItem = cartItemWith({
 	product: {
-		Name: isDropShip ? "Drop-ship product" : "Regular product",
-		ClassificationName: "Flower",
-		ProductSpecifications: [
-			{
-				DisplayName: "Is Drop Shipping Inventory",
-				Unit: "",
-				Value: isDropShip ? "Yes" : "No",
-			},
-		],
+		ProductSpecifications: [{DisplayName: "Is Drop Shipping Inventory", Unit: "", Value: "Yes"}],
 	},
 });
 
-const staleOrder = (deliveryId = SHIPPING_DELIVERY_ID) => ({
-	id: "order-1",
-	tax_amount: "0",
-	total_price: "10.00",
-	service_total_price: "0.00",
-	servicesSubTotal: {qty: 0, price: "0.00"},
-	custom_attrs: {},
-	customer: {
-		id: "customer-1",
-		email: "customer@example.com",
-		first_name: "Stale",
-		last_name: "Customer",
-		addresses: [],
-	},
-	services: [{service_id: deliveryId}],
-});
-
-const checkoutTotal = (itemsSubTotalPrice = "10.00") => ({
-	price: itemsSubTotalPrice,
-	itemsSubTotal: {price: itemsSubTotalPrice},
-	servicesSubTotal: {qty: 0, price: "0.00"},
-	tax: {
-		shipping: {shippingTaxes: "0"},
-		totalTaxAmount: "0",
-	},
-});
-
-const shippingPage = (): ICheckoutShippingPageData => ({
+const shippingPage: ICheckoutShippingPageData = {
 	shippingAddress: null,
-	billingAddress: {
-		id: "billing-address-1",
+	billingAddress: completeShippingAddress({
 		type: TAddressType.billing,
-		is_default: false,
 		first_name: "Initial",
 		last_name: "Billing",
-		company: null,
 		address_line_1: "1 Billing St",
-		address_line_2: null,
-		city: "Penticton",
-		state: "BC",
-		zip: "V2A 1A1",
-		country_id: 40,
-		created_at: "2026-01-01T00:00:00.000Z",
-		vwCountry: null,
-	},
+	}),
 	options: {delivery: [SELF_PICKUP_INFO, DELIVERY_INFO, SHIPPING_DELIVERY_INFO]},
-});
+};
 
-const fillRequiredShippingAddressFields = (
-	overrides: Partial<
-		Record<
-			"first_name" | "last_name" | "address_line_1" | "zip" | "city" | "state",
-			string
-		>
-	> = {},
+const quoteReply = (quote: DeliveryQuoteResponse) => () => Response.json(quote);
+
+const localQuote: DeliveryQuoteResponse = {status: "ok", fee: "6.00", zoneLabel: "Naramata", distanceKm: 20};
+
+const outOfRangeQuote: DeliveryQuoteResponse = {status: "out_of_range", maxKm: 30};
+
+const setup = ({
+	order: orderOverrides,
+	items = [regularItem],
+	total = totalWith(),
+	deliveryTimes = wednesdayDeliveryTimes,
+	deliveryQuote = vi.fn<CheckoutApiHandler>(quoteReply(localQuote)),
+}: {
+	order: Partial<IOrderWithCustmAttr>;
+	items?: CovaCartItem[];
+	total?: ITotal;
+	deliveryTimes?: DeliveryTimeSlot[];
+	deliveryQuote?: ReturnType<typeof vi.fn<CheckoutApiHandler>>;
+}) => {
+	const order = orderWith({
+		customer: completeCustomer({first_name: "Stale", last_name: "Customer"}),
+		tax_amount: "0",
+		total_price: "10.00",
+		service_total_price: "0.00",
+		servicesSubTotal: {qty: 0, price: "0.00"},
+		...orderOverrides,
+	});
+
+	const stepper = stepperWith({
+		currentStep: TCheckoutStep.shippingAddress,
+		filledSteps: [TCheckoutStep.contactInfo],
+	});
+
+	stubCheckoutApi({
+		"/api/deliveryQuote": deliveryQuote,
+		"/api/deliveryTimes": () => Response.json(deliveryTimes),
+	});
+	setLocalStorageCheckoutData({order, total});
+	const savedBefore = getCheckoutData();
+
+	const {store} = renderCheckout(<ShippingForm shippingPage={shippingPage} />, {
+		app: {order, total, items, stepper},
+	});
+
+	const expectQuotedAddresses = (expected: unknown[]) => {
+		const quotedAddresses: unknown[] = deliveryQuote.mock.calls.map(([requestBody]) => JSON.parse(requestBody));
+		expect(quotedAddresses).toEqual(expected);
+	};
+
+	const expectNothingSaved = () => {
+		expect(getCheckoutData()).toEqual(savedBefore);
+		expect(store.getState().app.order).toEqual(order);
+		expect(store.getState().app.total).toEqual(total);
+		expect(store.getState().app.stepper).toEqual(stepper);
+	};
+
+	const continueToPayment = async () => {
+		fireEvent.click(continueButton());
+		await waitFor(() => {
+			expect(store.getState().app.stepper?.currentStep).toBe(TCheckoutStep.paymentMethod);
+		});
+
+		return savedCheckout();
+	};
+
+	return {store, deliveryQuote, expectQuotedAddresses, expectNothingSaved, continueToPayment};
+};
+
+const savedCheckout = () => {
+	const {order, total} = getCheckoutData() ?? {};
+
+	if (!order || !total) throw new Error("Expected a saved order and total");
+
+	return {order, total};
+};
+
+const continueButton = () => screen.getByRole("button", {name: "Continue to payment"});
+
+const deliveryTimeSelector = () => screen.getByRole("combobox", {name: "Delivery time"});
+
+// Every quote message offers exactly one of these actions.
+const quoteFeedbackAction = () =>
+	screen.queryByRole("button", {name: /^(Switch to Delivery|Switch to Shipping|Use this address)$/});
+
+const addressSection = (heading: "Shipping address" | "Delivery address" | "Billing address") => {
+	const section = screen.getByRole("heading", {name: heading}).parentElement;
+
+	if (!section) throw new Error(`Expected a section for ${heading}`);
+
+	return within(section);
+};
+
+const fillAddress = (
+	section: ReturnType<typeof addressSection>,
+	overrides: Partial<Record<"firstName" | "lastName" | "address" | "zip" | "city" | "province", string>> = {},
 ) => {
 	const values = {
-		first_name: "Jane",
-		last_name: "Customer",
-		address_line_1: "123 Main St",
+		firstName: "Jane",
+		lastName: "Customer",
+		address: "123 Main St",
 		zip: "V2A 1A1",
 		city: "Penticton",
-		state: "BC",
+		province: "BC",
 		...overrides,
 	};
 
-	fireEvent.change(screen.getByLabelText("Shipping first name"), {
-		target: {value: values.first_name},
-	});
-	fireEvent.change(screen.getByLabelText("Shipping last name"), {
-		target: {value: values.last_name},
-	});
-	fireEvent.change(screen.getByLabelText("Shipping address line 1"), {
-		target: {value: values.address_line_1},
-	});
-	fireEvent.change(screen.getByLabelText("Shipping zip"), {
-		target: {value: values.zip},
-	});
-	fireEvent.change(screen.getByLabelText("Shipping city"), {
-		target: {value: values.city},
-	});
-	fireEvent.change(screen.getByLabelText("Shipping state"), {
-		target: {value: values.state},
-	});
+	fireEvent.change(section.getByLabelText(/^First name/), {target: {value: values.firstName}});
+	fireEvent.change(section.getByLabelText(/^Last name/), {target: {value: values.lastName}});
+	fireEvent.change(section.getByLabelText(/^Address/), {target: {value: values.address}});
+	fireEvent.change(section.getByLabelText(/^Postal code/), {target: {value: values.zip}});
+	fireEvent.change(section.getByLabelText(/^City/), {target: {value: values.city}});
+	fireEvent.change(section.getByLabelText(/^Province/), {target: {value: values.province}});
 };
 
-const continueToPayment = async () => {
-	fireEvent.click(
-		screen.getByRole("button", {name: "shippingForm.continueToPayment"}),
-	);
-
-	await waitFor(() => {
-		expect(mockSetLocalStorageCheckoutData).toHaveBeenCalled();
-	});
-
-	return mockSetLocalStorageCheckoutData.mock.calls[0][0];
+const chooseDeliveryTime = async (label: string) => {
+	await screen.findByRole("option", {name: new RegExp(`^${label}`)});
+	fireEvent.change(deliveryTimeSelector(), {target: {value: label}});
 };
 
-const expectPersistedShippingFee = (
-	persisted: any,
+const expectSavedShippingFee = (
+	{order, total}: ReturnType<typeof savedCheckout>,
 	expectedRate: string,
 	expectedTax: number,
 ) => {
-	expect(persisted.order.service_total_price).toBe(expectedRate);
-	expect(persisted.order.custom_attrs.shippingRate).toBe(expectedRate);
-	expect(persisted.order.servicesSubTotal.price).toBe(expectedRate);
-	expect(persisted.total.servicesSubTotal.price).toBe(expectedRate);
-	expect(persisted.order.custom_attrs.shippingTax).toBe(expectedTax);
-	expect(persisted.total.tax.shipping.shippingTaxes).toBe(
-		expectedTax.toString(),
-	);
+	expect(order.service_total_price).toBe(expectedRate);
+	expect(order.custom_attrs.shippingRate).toBe(expectedRate);
+	expect(order.servicesSubTotal?.price).toBe(expectedRate);
+	expect(total.servicesSubTotal.price).toBe(expectedRate);
+	expect(order.custom_attrs.shippingTax).toBe(expectedTax);
+	expect(total.tax.shipping.shippingTaxes).toBe(expectedTax.toString());
 };
 
 describe("ShippingForm checkout address persistence", () => {
 	beforeEach(() => {
-		mockDispatch.mockClear();
-		mockSetLocalStorageCheckoutData.mockClear();
-		mockDeliveryTimes = defaultDeliveryTimes;
-		mockRequestDeliveryQuote.mockReset();
-		mockRequestDeliveryQuote.mockResolvedValue({
-			status: "ok", fee: "6.00", zoneLabel: "Naramata", distanceKm: 20,
-		});
-
-		const order = staleOrder();
-		mockState = {
-			app: {
-				order,
-				total: checkoutTotal(),
-				stepper: {
-					steps: [
-						TCheckoutStep.contactInfo,
-						TCheckoutStep.shippingAddress,
-						TCheckoutStep.paymentMethod,
-					],
-				},
-			},
-		};
-		mockState.app.items = [cartItem(false)];
-		mockCheckoutData = {order, total: checkoutTotal()};
+		// Wednesday, 8am in Vancouver.
+		vi.useFakeTimers({toFake: ["Date"], now: new Date("2026-07-08T15:00:00Z")});
 	});
 
 	afterEach(() => {
-		global.fetch = originalFetch;
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+		localStorage.clear();
 	});
 
-	const setCheckoutOrder = (
-		deliveryId: number,
-		items = [cartItem(false)],
-		{
-			orderOverrides = {},
-			total = mockState.app.total,
-		}: {orderOverrides?: Record<string, any>; total?: any} = {},
-	) => {
-		const order = {...staleOrder(deliveryId), ...orderOverrides};
-
-		mockState.app.order = order;
-		mockState.app.items = items;
-		mockState.app.total = total;
-		mockCheckoutData = {order, total};
-	};
-
 	it("hides an old saved quote from slot prices while editing a Delivery address", async () => {
-		setCheckoutOrder(DELIVERY_ID, [cartItem(false)], {
-			orderOverrides: {
+		const {expectQuotedAddresses} = setup({
+			order: {
+				services: [deliveryService()],
 				custom_attrs: {deliveryQuote: {fee: "6.00", zoneLabel: "Naramata", quotedAt: Date.now()}},
 			},
 		});
-		render(<ShippingForm shippingPage={shippingPage()} />);
 
-		const selector = screen.getByRole("combobox", {name: /delivery time/i});
-		expect(within(selector).getByRole("option", {name: "10:00 AM"})).toBeInTheDocument();
-		expect(within(selector).getByRole("option", {name: "12:00 PM — Free delivery"})).toBeInTheDocument();
-		expect(selector).not.toHaveTextContent("$6.00");
+		expect(await screen.findByRole("option", {name: PAID_SLOT})).toBeInTheDocument();
+		expect(screen.getByRole("option", {name: `${FREE_SLOT} — Free delivery`})).toBeInTheDocument();
+		expect(deliveryTimeSelector()).not.toHaveTextContent("$6.00");
 
-		fillRequiredShippingAddressFields({city: "Naramata", zip: "V0H 1N0"});
-		await waitFor(() => expect(screen.getByLabelText("Shipping city")).toHaveValue("Naramata"));
-		expect(selector).not.toHaveTextContent("$6.00");
-		expect(mockRequestDeliveryQuote).not.toHaveBeenCalled();
+		const address = addressSection("Delivery address");
+		fillAddress(address, {city: "Naramata", zip: "V0H 1N0"});
+		await waitFor(() => expect(address.getByLabelText(/^City/)).toHaveValue("Naramata"));
+		expect(deliveryTimeSelector()).not.toHaveTextContent("$6.00");
+		expectQuotedAddresses([]);
 	});
 
 	it.each([
-		{name: "Pickup", deliveryId: SELF_PICKUP_ID, items: [cartItem(false)]},
-		{name: "Shipping", deliveryId: SHIPPING_DELIVERY_ID, items: [cartItem(false)]},
-		{name: "drop-ship-only Delivery", deliveryId: DELIVERY_ID, items: [cartItem(true)]},
+		{name: "Pickup", service: pickupService(), items: [regularItem]},
+		{name: "Shipping", service: shippingService(), items: [regularItem]},
+		{name: "drop-ship-only Delivery", service: deliveryService(), items: [dropShipItem]},
 	])(
 		"does not show ASAP for $name because the regular delivery-time selector is hidden",
-		({deliveryId, items}) => {
-			setCheckoutOrder(deliveryId, items);
-			setAsapDeliveryTime(true);
+		async ({service, items}) => {
+			setup({
+				order: {services: [service]},
+				items,
+				deliveryTimes: asapDeliveryTimes(false),
+			});
 
-			render(<ShippingForm shippingPage={shippingPage()} />);
+			await screen.findByText(/Free delivery available on all time slots/);
 
-			expect(
-				screen.queryByRole("combobox", {name: /delivery time/i}),
-			).not.toBeInTheDocument();
-			expect(
-				screen.queryByRole("option", {name: "ASAP"}),
-			).not.toBeInTheDocument();
+			expect(screen.queryByRole("combobox", {name: "Delivery time"})).not.toBeInTheDocument();
+			expect(screen.queryByRole("option", {name: /^ASAP/})).not.toBeInTheDocument();
 		},
 	);
 
 	it("requires delivery_time before submitting Delivery with regular items", async () => {
-		setCheckoutOrder(DELIVERY_ID);
+		const {expectNothingSaved} = setup({order: {services: [deliveryService()]}});
+		fillAddress(addressSection("Delivery address"));
 
-		render(<ShippingForm shippingPage={shippingPage()} />);
-
-		fillRequiredShippingAddressFields();
-
-		const submitButton = screen.getByRole("button", {
-			name: "shippingForm.continueToPayment",
-		});
-
-		const form = submitButton.closest("form");
+		// A click would stop at the browser's own required-field check.
+		const form = continueButton().closest("form");
 
 		if (!form) throw new Error("Expected continue button to be inside a form");
 
 		fireEvent.submit(form);
 
 		expect(await screen.findByText("Delivery time is required")).toBeInTheDocument();
-		expect(mockSetLocalStorageCheckoutData).not.toHaveBeenCalled();
+		expectNothingSaved();
 	});
 
 	it("persists order.delivery_time on successful Delivery submit", async () => {
-		setCheckoutOrder(DELIVERY_ID);
+		const {continueToPayment} = setup({order: {services: [deliveryService()]}});
+		fillAddress(addressSection("Delivery address"));
+		await chooseDeliveryTime(PAID_SLOT);
 
-		render(<ShippingForm shippingPage={shippingPage()} />);
+		const saved = await continueToPayment();
 
-		fillRequiredShippingAddressFields();
-		fireEvent.change(screen.getByRole("combobox", {name: /delivery time/i}), {
-			target: {value: "10:00 AM"},
-		});
-		const persisted = await continueToPayment();
-
-		expect(persisted.order.delivery_time).toBe("10:00 AM");
+		expect(saved.order.delivery_time).toBe(PAID_SLOT);
 	});
 
 	it("persists the Delivery fee when the selected regular delivery time applies the fee", async () => {
-		setCheckoutOrder(DELIVERY_ID);
+		const {continueToPayment, expectQuotedAddresses} = setup({order: {services: [deliveryService()]}});
+		fillAddress(addressSection("Delivery address"));
+		await chooseDeliveryTime(PAID_SLOT);
 
-		render(<ShippingForm shippingPage={shippingPage()} />);
+		const saved = await continueToPayment();
 
-		fillRequiredShippingAddressFields();
-		fireEvent.change(screen.getByRole("combobox", {name: /delivery time/i}), {
-			target: {value: "10:00 AM"},
+		expectSavedShippingFee(saved, "6.00", 0.3);
+		expect(saved.order.custom_attrs.originalShippingRate).toBe("6.00");
+		expect(saved.order.custom_attrs.deliveryQuote).toEqual({
+			fee: "6.00", zoneLabel: "Naramata", quotedAt: Date.now(),
 		});
-
-		const persisted = await continueToPayment();
-
-		expectPersistedShippingFee(persisted, "6.00", 0.3);
-		expect(persisted.order.custom_attrs.originalShippingRate).toBe("6.00");
-		expect(persisted.order.custom_attrs.deliveryQuote).toEqual({
-			fee: "6.00", zoneLabel: "Naramata", quotedAt: expect.any(Number),
-		});
-		expect(persisted.order.custom_attrs.freeShippingApplied).toBe(false);
-		expect(mockRequestDeliveryQuote).toHaveBeenCalledTimes(1);
-		expect(mockRequestDeliveryQuote).toHaveBeenCalledWith({
-			street: "123 Main St", unit: "", city: "Penticton", province: "BC", postalCode: "V2A 1A1",
-		});
-		expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({
-			type: "app/setCurrentStep", payload: TCheckoutStep.paymentMethod,
-		}));
+		expect(saved.order.custom_attrs.freeShippingApplied).toBe(false);
+		expectQuotedAddresses([
+			{street: "123 Main St", unit: "", city: "Penticton", province: "BC", postalCode: "V2A 1A1"},
+		]);
 	});
 
 	it("persists and prices paid ASAP Delivery like any fee-bearing delivery-time option", async () => {
-		setCheckoutOrder(DELIVERY_ID);
-		setAsapDeliveryTime(true);
-
-		render(<ShippingForm shippingPage={shippingPage()} />);
-
-		fillRequiredShippingAddressFields();
-		fireEvent.change(screen.getByRole("combobox", {name: /delivery time/i}), {
-			target: {value: "ASAP"},
+		const {continueToPayment} = setup({
+			order: {services: [deliveryService()]},
+			deliveryTimes: asapDeliveryTimes(true),
 		});
 
-		const persisted = await continueToPayment();
+		fillAddress(addressSection("Delivery address"));
+		await chooseDeliveryTime("ASAP");
 
-		expect(persisted.order.delivery_time).toBe("ASAP");
-		expectPersistedShippingFee(persisted, "6.00", 0.3);
+		const saved = await continueToPayment();
+
+		expect(saved.order.delivery_time).toBe("ASAP");
+		expectSavedShippingFee(saved, "6.00", 0.3);
 	});
 
 	it("waives the Delivery fee for fee-free ASAP Delivery", async () => {
-		setCheckoutOrder(DELIVERY_ID);
-		setAsapDeliveryTime(false);
-
-		render(<ShippingForm shippingPage={shippingPage()} />);
-
-		fillRequiredShippingAddressFields();
-		fireEvent.change(screen.getByRole("combobox", {name: /delivery time/i}), {
-			target: {value: "ASAP"},
+		const {continueToPayment} = setup({
+			order: {services: [deliveryService()]},
+			deliveryTimes: asapDeliveryTimes(false),
 		});
 
-		const persisted = await continueToPayment();
+		fillAddress(addressSection("Delivery address"));
+		await chooseDeliveryTime("ASAP");
 
-		expect(persisted.order.delivery_time).toBe("ASAP");
-		expectPersistedShippingFee(persisted, "0.00", 0);
+		const saved = await continueToPayment();
+
+		expect(saved.order.delivery_time).toBe("ASAP");
+		expectSavedShippingFee(saved, "0.00", 0);
 	});
 
 	it("waives the Delivery fee when the selected regular delivery time is fee-free", async () => {
-		setCheckoutOrder(DELIVERY_ID);
+		const {continueToPayment} = setup({order: {services: [deliveryService()]}});
+		fillAddress(addressSection("Delivery address"));
+		await chooseDeliveryTime(FREE_SLOT);
 
-		render(<ShippingForm shippingPage={shippingPage()} />);
+		const saved = await continueToPayment();
 
-		fillRequiredShippingAddressFields();
-		fireEvent.change(screen.getByRole("combobox", {name: /delivery time/i}), {
-			target: {value: "12:00 PM"},
-		});
-
-		const persisted = await continueToPayment();
-
-		expectPersistedShippingFee(persisted, "0.00", 0);
-		expect(persisted.order.custom_attrs.freeShippingApplied).toBe(true);
-		expect(persisted.order.custom_attrs.originalShippingRate).toBe("6.00");
+		expectSavedShippingFee(saved, "0.00", 0);
+		expect(saved.order.custom_attrs.freeShippingApplied).toBe(true);
+		expect(saved.order.custom_attrs.originalShippingRate).toBe("6.00");
 	});
 
 	it("keeps free Shipping above the free-shipping threshold and ignores delivery-time fee metadata", async () => {
-		setCheckoutOrder(SHIPPING_DELIVERY_ID, [cartItem(false)], {
-			orderOverrides: {delivery_time: "10:00 AM"},
-			total: checkoutTotal("100.00"),
+		const {continueToPayment} = setup({
+			order: {services: [shippingService()], delivery_time: PAID_SLOT},
+			total: totalWith({price: "100.00", itemsSubTotal: {price: "100.00", qty: 1}}),
+			deliveryQuote: vi.fn<CheckoutApiHandler>(quoteReply(outOfRangeQuote)),
 		});
-		mockRequestDeliveryQuote.mockResolvedValue({status: "out_of_range", maxKm: 30});
 
-		render(<ShippingForm shippingPage={shippingPage()} />);
+		await screen.findByText(/Free delivery available on select time slots/);
+		fillAddress(addressSection("Shipping address"));
 
-		fillRequiredShippingAddressFields();
+		const saved = await continueToPayment();
 
-		const persisted = await continueToPayment();
-
-		expectPersistedShippingFee(persisted, "0.00", 0);
-		expect(persisted.order.custom_attrs.originalShippingRate).toBe(SHIPPING_COST);
-		expect(persisted.order.custom_attrs.freeShippingApplied).toBe(true);
-		expect(persisted.order.delivery_time).toBeUndefined();
+		expectSavedShippingFee(saved, "0.00", 0);
+		expect(saved.order.custom_attrs.originalShippingRate).toBe(SHIPPING_COST);
+		expect(saved.order.custom_attrs.freeShippingApplied).toBe(true);
+		expect(saved.order.delivery_time).toBeUndefined();
 	});
 
 	it("applies the Delivery fee for a mixed cart with no drop-ship delivery time yet until Delivery Details recalculates", async () => {
-		setCheckoutOrder(DELIVERY_ID, [cartItem(false), cartItem(true)]);
-
-		render(<ShippingForm shippingPage={shippingPage()} />);
-
-		fillRequiredShippingAddressFields();
-		fireEvent.change(screen.getByRole("combobox", {name: /delivery time/i}), {
-			target: {value: "12:00 PM"},
+		const {continueToPayment} = setup({
+			order: {services: [deliveryService()]},
+			items: [regularItem, dropShipItem],
 		});
 
-		const persisted = await continueToPayment();
+		fillAddress(addressSection("Delivery address"));
+		await chooseDeliveryTime(FREE_SLOT);
 
-		expectPersistedShippingFee(persisted, "6.00", 0.3);
+		const saved = await continueToPayment();
+
+		expectSavedShippingFee(saved, "6.00", 0.3);
 	});
 
 	it("quotes a non-Penticton BC address again on every Delivery submit, never on field edits", async () => {
-		setCheckoutOrder(DELIVERY_ID, [cartItem(true)], {
-			orderOverrides: {custom_attrs: {deliveryQuote: {fee: "4.00", zoneLabel: "Old", quotedAt: Date.now()}}},
+		const {continueToPayment, deliveryQuote, expectQuotedAddresses} = setup({
+			order: {
+				services: [deliveryService()],
+				custom_attrs: {deliveryQuote: {fee: "4.00", zoneLabel: "Old", quotedAt: Date.now()}},
+			},
+			items: [dropShipItem],
 		});
-		render(<ShippingForm shippingPage={shippingPage()} />);
-		fillRequiredShippingAddressFields({city: "Naramata", zip: "V0H 1N0"});
-		expect(mockRequestDeliveryQuote).not.toHaveBeenCalled();
+
+		const address = addressSection("Delivery address");
+		fillAddress(address, {city: "Naramata", zip: "V0H 1N0"});
+		expectQuotedAddresses([]);
 
 		await continueToPayment();
-		fireEvent.change(screen.getByLabelText("Shipping address line 1"), {
-			target: {value: "2 New St"},
+		fireEvent.change(address.getByLabelText(/^Address/), {target: {value: "2 New St"}});
+		expect(deliveryQuote).toHaveBeenCalledTimes(1);
+
+		fireEvent.click(continueButton());
+		await waitFor(() => {
+			expect(savedCheckout().order.customer?.addresses[0].address_line_1).toBe("2 New St");
 		});
-		expect(mockRequestDeliveryQuote).toHaveBeenCalledTimes(1);
-		fireEvent.click(screen.getByRole("button", {name: "shippingForm.continueToPayment"}));
-		await waitFor(() => expect(mockSetLocalStorageCheckoutData).toHaveBeenCalledTimes(2));
-		expect(mockRequestDeliveryQuote).toHaveBeenCalledTimes(2);
-		expect(mockRequestDeliveryQuote).toHaveBeenLastCalledWith(expect.objectContaining({
-			street: "2 New St", city: "Naramata", postalCode: "V0H 1N0",
-		}));
+		expectQuotedAddresses([
+			expect.objectContaining({street: "123 Main St", city: "Naramata", postalCode: "V0H 1N0"}),
+			expect.objectContaining({street: "2 New St", city: "Naramata", postalCode: "V0H 1N0"}),
+		]);
 	});
 
 	it("rejects a non-BC Delivery postal code before requesting a quote", async () => {
-		setCheckoutOrder(DELIVERY_ID, [cartItem(true)]);
-		render(<ShippingForm shippingPage={shippingPage()} />);
-		fillRequiredShippingAddressFields({zip: "T2P 1A1"});
-		const button = screen.getByRole("button", {name: "shippingForm.continueToPayment"});
-		fireEvent.submit(button.closest("form")!);
-		await waitFor(() => expect(button).not.toBeDisabled());
-		expect(mockRequestDeliveryQuote).not.toHaveBeenCalled();
-		expect(mockSetLocalStorageCheckoutData).not.toHaveBeenCalled();
+		const {expectNothingSaved, expectQuotedAddresses} = setup({
+			order: {services: [deliveryService()]},
+			items: [dropShipItem],
+		});
+
+		const address = addressSection("Delivery address");
+		fillAddress(address, {zip: "T2P 1A1"});
+		fireEvent.click(continueButton());
+		expect(continueButton()).toBeDisabled();
+		await waitFor(() => expect(continueButton()).toBeEnabled());
+
+		expect(address.getByLabelText(/^Postal code/)).toHaveAccessibleDescription(
+			"Delivery is only available within British Columbia. Please enter a valid BC postal code.",
+		);
+		expectQuotedAddresses([]);
+		expectNothingSaved();
 	});
 
 	it.each([
-		{status: "out_of_range", maxKm: 30} as const,
-		{status: "unverifiable"} as const,
-	])("blocks $status without saving, advancing, mutating the order or changing the method", async (response) => {
-		setCheckoutOrder(DELIVERY_ID, [cartItem(true)], {
-			orderOverrides: {custom_attrs: {deliveryQuote: {fee: "4.00", zoneLabel: "Old", quotedAt: 1}}},
+		{
+			quote: outOfRangeQuote,
+			message: "Local delivery is available up to 30 km from the store. Please switch to Shipping.",
+		},
+		{
+			quote: {status: "unverifiable"} satisfies DeliveryQuoteResponse,
+			message: "We couldn't verify your delivery address.",
+		},
+	])("blocks $quote.status without saving, advancing, mutating the order or changing the method", async ({quote, message}) => {
+		const {expectNothingSaved} = setup({
+			order: {
+				services: [deliveryService()],
+				custom_attrs: {deliveryQuote: {fee: "4.00", zoneLabel: "Old", quotedAt: 1}},
+			},
+			items: [dropShipItem],
+			deliveryQuote: vi.fn<CheckoutApiHandler>(quoteReply(quote)),
 		});
-		const originalOrder = JSON.parse(JSON.stringify(mockCheckoutData.order));
-		mockRequestDeliveryQuote.mockResolvedValue(response);
-		render(<ShippingForm shippingPage={shippingPage()} />);
-		fillRequiredShippingAddressFields();
-		fireEvent.click(screen.getByRole("button", {name: "shippingForm.continueToPayment"}));
 
-		const alert = await screen.findByRole("alert");
-		expect(alert).toHaveTextContent(response.status === "out_of_range"
-			? "Local delivery is available up to 30 km from the store. Please switch to Shipping."
-			: "We couldn't verify your delivery address.");
-		expect(screen.getByLabelText("Delivery method")).toHaveValue(String(DELIVERY_ID));
-		expect(mockCheckoutData.order).toEqual(originalOrder);
-		expect(mockSetLocalStorageCheckoutData).not.toHaveBeenCalled();
-		expect(mockDispatch).not.toHaveBeenCalled();
-		expect(screen.getByRole("button", {name: "shippingForm.continueToPayment"})).not.toBeDisabled();
+		fillAddress(addressSection("Delivery address"));
+		fireEvent.click(continueButton());
+
+		expect(await screen.findByRole("alert")).toHaveTextContent(message);
+		expect(screen.getByRole("radio", {name: DELIVERY_OPTION})).toBeChecked();
+		expectNothingSaved();
+		expect(continueButton()).toBeEnabled();
 	});
 
 	it("accepts a corrected address into Formik before re-quoting and saves only after ok", async () => {
-		setCheckoutOrder(DELIVERY_ID);
-		const originalOrder = JSON.parse(JSON.stringify(mockCheckoutData.order));
 		const correctedAddress = {street: "385 Martin St", unit: "2", city: "Naramata", province: "BC", postalCode: "V0H 1N0"};
-		mockRequestDeliveryQuote.mockResolvedValueOnce({status: "needs_confirmation", address: correctedAddress});
-		render(<ShippingForm shippingPage={shippingPage()} />);
-		fillRequiredShippingAddressFields();
-		fireEvent.change(screen.getByRole("combobox", {name: /delivery time/i}), {target: {value: "10:00 AM"}});
-		fireEvent.click(screen.getByRole("button", {name: "shippingForm.continueToPayment"}));
 
-		expect(await screen.findByRole("alert")).toHaveTextContent("385 Martin St, 2, Naramata, BC, V0H 1N0");
-		expect(mockCheckoutData.order).toEqual(originalOrder);
-		expect(mockSetLocalStorageCheckoutData).not.toHaveBeenCalled();
-		expect(mockDispatch).not.toHaveBeenCalled();
+		const {expectNothingSaved, expectQuotedAddresses, store} = setup({
+			order: {services: [deliveryService()]},
+			deliveryQuote: vi.fn<CheckoutApiHandler>(quoteReply(localQuote))
+				.mockImplementationOnce(quoteReply({status: "needs_confirmation", address: correctedAddress})),
+		});
+
+		const address = addressSection("Delivery address");
+		fillAddress(address);
+		await chooseDeliveryTime(PAID_SLOT);
+		fireEvent.click(continueButton());
+
+		expect(await screen.findByText("385 Martin St, 2, Naramata, BC, V0H 1N0")).toBeInTheDocument();
+		expectNothingSaved();
 		fireEvent.click(screen.getByRole("button", {name: "Use this address"}));
 
-		await waitFor(() => expect(mockSetLocalStorageCheckoutData).toHaveBeenCalledTimes(1));
-		expect(mockRequestDeliveryQuote).toHaveBeenCalledTimes(2);
-		expect(mockRequestDeliveryQuote).toHaveBeenLastCalledWith(correctedAddress);
-		expect(screen.getByLabelText("Shipping address line 1")).toHaveValue(correctedAddress.street);
-		expect(screen.getByLabelText("Shipping unit")).toHaveValue(correctedAddress.unit);
-		expect(screen.getByLabelText("Shipping city")).toHaveValue(correctedAddress.city);
-		expect(screen.getByLabelText("Shipping state")).toHaveValue(correctedAddress.province);
-		expect(screen.getByLabelText("Shipping zip")).toHaveValue(correctedAddress.postalCode);
-		const persisted = mockSetLocalStorageCheckoutData.mock.calls[0][0];
-		expect(persisted.order.customer.addresses[0]).toEqual(expect.objectContaining({
+		await waitFor(() => {
+			expect(store.getState().app.stepper?.currentStep).toBe(TCheckoutStep.paymentMethod);
+		});
+		expectQuotedAddresses([
+			expect.objectContaining({street: "123 Main St"}),
+			correctedAddress,
+		]);
+		expect(address.getByLabelText(/^Address/)).toHaveValue(correctedAddress.street);
+		expect(address.getByLabelText(/^Apartment/)).toHaveValue(correctedAddress.unit);
+		expect(address.getByLabelText(/^City/)).toHaveValue(correctedAddress.city);
+		expect(address.getByLabelText(/^Province/)).toHaveValue(correctedAddress.province);
+		expect(address.getByLabelText(/^Postal code/)).toHaveValue(correctedAddress.postalCode);
+		const {order} = savedCheckout();
+		expect(order.customer?.addresses[0]).toEqual(expect.objectContaining({
 			first_name: "Jane", address_line_1: correctedAddress.street, address_line_2: "2", city: correctedAddress.city, zip: correctedAddress.postalCode,
 		}));
-		expect(persisted.order.delivery_time).toBe("10:00 AM");
-		expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+		expect(order.delivery_time).toBe(PAID_SLOT);
+		expect(quoteFeedbackAction()).not.toBeInTheDocument();
 	});
 
 	it("clears quote feedback when the address is edited without making another quote request", async () => {
-		setCheckoutOrder(DELIVERY_ID);
-		mockRequestDeliveryQuote.mockResolvedValue({status: "unverifiable"});
-		render(<ShippingForm shippingPage={shippingPage()} />);
-		fillRequiredShippingAddressFields({state: "British Columbia"});
-		fireEvent.change(screen.getByRole("combobox", {name: /delivery time/i}), {target: {value: "10:00 AM"}});
-		fireEvent.click(screen.getByRole("button", {name: "shippingForm.continueToPayment"}));
-		await screen.findByRole("alert");
+		const {expectNothingSaved, deliveryQuote} = setup({
+			order: {services: [deliveryService()]},
+			deliveryQuote: vi.fn<CheckoutApiHandler>(quoteReply({status: "unverifiable"})),
+		});
 
-		fireEvent.change(screen.getByLabelText("Shipping address line 1"), {target: {value: "2 Edited St"}});
-		await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
-		expect(mockRequestDeliveryQuote).toHaveBeenCalledTimes(1);
-		expect(mockSetLocalStorageCheckoutData).not.toHaveBeenCalled();
+		const address = addressSection("Delivery address");
+		fillAddress(address, {province: "British Columbia"});
+		await chooseDeliveryTime(PAID_SLOT);
+		fireEvent.click(continueButton());
+		await screen.findByText(/^We couldn't verify your delivery address/);
+
+		fireEvent.change(address.getByLabelText(/^Address/), {target: {value: "2 Edited St"}});
+		await waitFor(() => expect(quoteFeedbackAction()).not.toBeInTheDocument());
+		expect(deliveryQuote).toHaveBeenCalledTimes(1);
+		expectNothingSaved();
 	});
 
 	it("drops a stale quote on Pickup submit without requesting another", async () => {
-		setCheckoutOrder(SELF_PICKUP_ID, [cartItem(false)], {
-			orderOverrides: {custom_attrs: {deliveryQuote: {fee: "6.00", zoneLabel: "Old", quotedAt: 1}}},
+		const {continueToPayment, expectQuotedAddresses} = setup({
+			order: {
+				services: [pickupService()],
+				custom_attrs: {deliveryQuote: {fee: "6.00", zoneLabel: "Old", quotedAt: 1}},
+			},
 		});
-		render(<ShippingForm shippingPage={shippingPage()} />);
 
-		const persisted = await continueToPayment();
-		expect(persisted.order.custom_attrs).not.toHaveProperty("deliveryQuote");
-		expect(mockCheckoutData.order.custom_attrs.deliveryQuote).toBeDefined();
-		expect(mockRequestDeliveryQuote).not.toHaveBeenCalled();
+		const saved = await continueToPayment();
+
+		expect(saved.order.custom_attrs).not.toHaveProperty("deliveryQuote");
+		expectQuotedAddresses([]);
 	});
 
 	it("allows Shipping to an address outside the delivery range without storing a quote", async () => {
-		setCheckoutOrder(SHIPPING_DELIVERY_ID, [cartItem(false)], {
-			orderOverrides: {custom_attrs: {deliveryQuote: {fee: "6.00", zoneLabel: "Old", quotedAt: 1}}},
+		const {continueToPayment} = setup({
+			order: {
+				services: [shippingService()],
+				custom_attrs: {deliveryQuote: {fee: "6.00", zoneLabel: "Old", quotedAt: 1}},
+			},
+			deliveryQuote: vi.fn<CheckoutApiHandler>(quoteReply(outOfRangeQuote)),
 		});
-		mockRequestDeliveryQuote.mockResolvedValue({status: "out_of_range", maxKm: 30});
-		render(<ShippingForm shippingPage={shippingPage()} />);
-		fillRequiredShippingAddressFields();
 
-		const persisted = await continueToPayment();
-		expect(persisted.order.custom_attrs).not.toHaveProperty("deliveryQuote");
+		fillAddress(addressSection("Shipping address"));
+
+		const saved = await continueToPayment();
+
+		expect(saved.order.custom_attrs).not.toHaveProperty("deliveryQuote");
 	});
 
 	it("discards pending Shipping completions after an address edit or method switch until a fresh submit", async () => {
-		setCheckoutOrder(SHIPPING_DELIVERY_ID);
-		const firstQuote = Promise.withResolvers<DeliveryQuoteResponse>();
-		const secondQuote = Promise.withResolvers<DeliveryQuoteResponse>();
-		mockRequestDeliveryQuote
-			.mockReturnValueOnce(firstQuote.promise)
-			.mockReturnValueOnce(secondQuote.promise)
-			.mockResolvedValue({status: "ok", fee: "8.00", zoneLabel: "Current zone", distanceKm: 12});
-		render(<ShippingForm shippingPage={shippingPage()} />);
-		fillRequiredShippingAddressFields();
-		const button = screen.getByRole("button", {name: "shippingForm.continueToPayment"});
-		fireEvent.click(button);
-		await waitFor(() => expect(mockRequestDeliveryQuote).toHaveBeenCalledTimes(1));
-		expect(button).toBeDisabled();
+		const firstQuote = Promise.withResolvers<Response>();
+		const secondQuote = Promise.withResolvers<Response>();
 
-		fireEvent.change(screen.getByLabelText("Shipping address line 1"), {target: {value: "2 Edited St"}});
-		await act(async () => firstQuote.resolve({status: "out_of_range", maxKm: 30}));
-
-		expect(screen.getByLabelText("Shipping address line 1")).toHaveValue("2 Edited St");
-		expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-		expect(mockSetLocalStorageCheckoutData).not.toHaveBeenCalled();
-		expect(mockDispatch).not.toHaveBeenCalled();
-		expect(button).not.toBeDisabled();
-
-		fireEvent.click(button);
-		await waitFor(() => expect(mockRequestDeliveryQuote).toHaveBeenCalledTimes(2));
-		expect(mockRequestDeliveryQuote).toHaveBeenLastCalledWith(expect.objectContaining({street: "2 Edited St"}));
-		expect(button).toBeDisabled();
-		fireEvent.change(screen.getByLabelText("Delivery method"), {target: {value: String(DELIVERY_ID)}});
-		fireEvent.change(screen.getByRole("combobox", {name: /delivery time/i}), {target: {value: "10:00 AM"}});
-		await act(async () => secondQuote.resolve({status: "out_of_range", maxKm: 30}));
-
-		expect(screen.getByLabelText("Delivery method")).toHaveValue(String(DELIVERY_ID));
-		expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-		expect(mockSetLocalStorageCheckoutData).not.toHaveBeenCalled();
-		expect(mockDispatch).not.toHaveBeenCalled();
-		expect(button).not.toBeDisabled();
-
-		const persisted = await continueToPayment();
-		expect(mockRequestDeliveryQuote).toHaveBeenCalledTimes(3);
-		expect(mockRequestDeliveryQuote).toHaveBeenLastCalledWith(expect.objectContaining({street: "2 Edited St"}));
-		expect(persisted.order.customer.addresses[0].address_line_1).toBe("2 Edited St");
-		expect(persisted.order.services[0].service_id).toBe(DELIVERY_ID);
-		expect(persisted.order.delivery_time).toBe("10:00 AM");
-		expect(persisted.order.custom_attrs.deliveryQuote).toEqual({
-			fee: "8.00", zoneLabel: "Current zone", quotedAt: expect.any(Number),
+		const {continueToPayment, expectNothingSaved, deliveryQuote, expectQuotedAddresses} = setup({
+			order: {services: [shippingService()]},
+			deliveryQuote: vi.fn<CheckoutApiHandler>(
+				quoteReply({status: "ok", fee: "8.00", zoneLabel: "Current zone", distanceKm: 12}),
+			)
+				.mockImplementationOnce(() => firstQuote.promise)
+				.mockImplementationOnce(() => secondQuote.promise),
 		});
-		expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+		const shippingAddress = addressSection("Shipping address");
+		fillAddress(shippingAddress);
+		fireEvent.click(continueButton());
+		await waitFor(() => expect(deliveryQuote).toHaveBeenCalledTimes(1));
+		expect(continueButton()).toBeDisabled();
+
+		fireEvent.change(shippingAddress.getByLabelText(/^Address/), {target: {value: "2 Edited St"}});
+		firstQuote.resolve(Response.json(outOfRangeQuote));
+		await waitFor(() => expect(continueButton()).toBeEnabled());
+
+		expect(shippingAddress.getByLabelText(/^Address/)).toHaveValue("2 Edited St");
+		expect(quoteFeedbackAction()).not.toBeInTheDocument();
+		expectNothingSaved();
+
+		fireEvent.click(continueButton());
+		await waitFor(() => expect(deliveryQuote).toHaveBeenCalledTimes(2));
+		expect(continueButton()).toBeDisabled();
+		fireEvent.click(screen.getByRole("radio", {name: DELIVERY_OPTION}));
+		await chooseDeliveryTime(PAID_SLOT);
+		secondQuote.resolve(Response.json(outOfRangeQuote));
+		await waitFor(() => expect(continueButton()).toBeEnabled());
+
+		expect(screen.getByRole("radio", {name: DELIVERY_OPTION})).toBeChecked();
+		expect(quoteFeedbackAction()).not.toBeInTheDocument();
+		expectNothingSaved();
+
+		const {order} = await continueToPayment();
+		expectQuotedAddresses([
+			expect.objectContaining({street: "123 Main St"}),
+			expect.objectContaining({street: "2 Edited St"}),
+			expect.objectContaining({street: "2 Edited St"}),
+		]);
+		expect(order.customer?.addresses[0].address_line_1).toBe("2 Edited St");
+		expect(order.services?.[0].service_id).toBe(DELIVERY_ID);
+		expect(order.delivery_time).toBe(PAID_SLOT);
+		expect(order.custom_attrs.deliveryQuote).toEqual({
+			fee: "8.00", zoneLabel: "Current zone", quotedAt: Date.now(),
+		});
+		expect(quoteFeedbackAction()).not.toBeInTheDocument();
 	});
 
 	it("blocks in-range Shipping then saves a fresh Delivery quote after switching and choosing a delivery time", async () => {
-		setCheckoutOrder(SHIPPING_DELIVERY_ID, [cartItem(false)]);
-		render(<ShippingForm shippingPage={shippingPage()} />);
-		fillRequiredShippingAddressFields();
-		fireEvent.click(screen.getByRole("button", {name: "shippingForm.continueToPayment"}));
+		const {continueToPayment, expectNothingSaved, deliveryQuote} = setup({
+			order: {services: [shippingService()]},
+			deliveryQuote: vi.fn<CheckoutApiHandler>(
+				quoteReply({status: "ok", fee: "9.00", zoneLabel: "Fresh zone", distanceKm: 25}),
+			).mockImplementationOnce(quoteReply(localQuote)),
+		});
+
+		fillAddress(addressSection("Shipping address"));
+		fireEvent.click(continueButton());
 
 		expect(await screen.findByRole("alert")).toHaveTextContent("within our local delivery area");
-		expect(mockSetLocalStorageCheckoutData).not.toHaveBeenCalled();
-		expect(mockDispatch).not.toHaveBeenCalled();
+		expectNothingSaved();
 
 		fireEvent.click(screen.getByRole("button", {name: "Switch to Delivery"}));
-		await waitFor(() => expect(screen.getByLabelText("Delivery method")).toHaveValue(String(DELIVERY_ID)));
-		expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-		expect(mockSetLocalStorageCheckoutData).not.toHaveBeenCalled();
-		expect(mockDispatch).not.toHaveBeenCalled();
+		await waitFor(() => expect(screen.getByRole("radio", {name: DELIVERY_OPTION})).toBeChecked());
+		expect(quoteFeedbackAction()).not.toBeInTheDocument();
+		expectNothingSaved();
 
-		fireEvent.change(screen.getByRole("combobox", {name: /delivery time/i}), {target: {value: "10:00 AM"}});
-		mockRequestDeliveryQuote.mockResolvedValueOnce({status: "ok", fee: "9.00", zoneLabel: "Fresh zone", distanceKm: 25});
-		const persisted = await continueToPayment();
-		expect(mockRequestDeliveryQuote).toHaveBeenCalledTimes(2);
-		expect(persisted.order.services[0].service_id).toBe(DELIVERY_ID);
-		expect(persisted.order.delivery_time).toBe("10:00 AM");
-		expect(persisted.order.custom_attrs.deliveryQuote).toEqual({
-			fee: "9.00", zoneLabel: "Fresh zone", quotedAt: expect.any(Number),
+		await chooseDeliveryTime(PAID_SLOT);
+
+		const saved = await continueToPayment();
+
+		expect(deliveryQuote).toHaveBeenCalledTimes(2);
+		expect(saved.order.services?.[0].service_id).toBe(DELIVERY_ID);
+		expect(saved.order.delivery_time).toBe(PAID_SLOT);
+		expect(saved.order.custom_attrs.deliveryQuote).toEqual({
+			fee: "9.00", zoneLabel: "Fresh zone", quotedAt: Date.now(),
 		});
-		expectPersistedShippingFee(persisted, "9.00", 0.45);
-		expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+		expectSavedShippingFee(saved, "9.00", 0.45);
+		expect(quoteFeedbackAction()).not.toBeInTheDocument();
 	});
 
 	it("switches a paid shipping order to pickup and clears stale payment and shipping totals", async () => {
-		const paidShippingOrder = {
-			...staleOrder(),
-			paid_at: "2026-05-23T12:00:00.000Z",
-			payment_method_id: "5",
-			paymentMethod: {payment_method_id: "5", title: "Credit Card"},
-			tip: "5.00",
-			delivery_time: "10:00 AM",
-			service_total_price: "6.00",
-			tax_amount: "0.30",
-			total_price: "16.30",
-			custom_attrs: {
-				checkoutCompleted: true,
-				shippingRate: "6.00",
-				originalShippingRate: "6.00",
-				shippingTax: "0.30",
-				freeShippingApplied: false,
+		const {continueToPayment, store} = setup({
+			order: {
+				customer: completeCustomer({
+					addresses: [completeShippingAddress({first_name: "Old", last_name: "Ship"})],
+				}),
+				services: [shippingService()],
+				paid_at: "2026-05-23T12:00:00.000Z",
+				payment_method_id: CREDIT_CARD_PAYMENT_METHOD,
+				paymentMethod: {payment_method_id: CREDIT_CARD_PAYMENT_METHOD, title: "Credit Card"},
+				tip: "5.00",
+				delivery_time: PAID_SLOT,
+				service_total_price: "6.00",
+				tax_amount: "0.30",
+				total_price: "16.30",
+				custom_attrs: {
+					checkoutCompleted: true,
+					shippingRate: "6.00",
+					originalShippingRate: "6.00",
+					shippingTax: "0.30",
+					freeShippingApplied: false,
+				},
 			},
-			customer: {
-				...staleOrder().customer,
-				addresses: [{type: "shipping", first_name: "Old", last_name: "Ship"}],
-			},
-		} as any;
-
-		const paidShippingTotal = {
-			price: "16.30",
-			itemsSubTotal: {price: "10.00"},
-			servicesSubTotal: {qty: 1, price: "6.00"},
-			tax: {shipping: {shippingTaxes: "0.30"}, totalTaxAmount: "0.30"},
-		} as any;
-
-		mockState.app.order = paidShippingOrder;
-		mockState.app.total = paidShippingTotal;
-		mockCheckoutData = {order: paidShippingOrder, total: paidShippingTotal};
-
-		render(<ShippingForm shippingPage={shippingPage()} />);
-
-		fireEvent.change(screen.getByLabelText("Delivery method"), {
-			target: {value: String(SELF_PICKUP_ID)},
-		});
-		fireEvent.click(
-			screen.getByRole("button", {name: "shippingForm.continueToPayment"}),
-		);
-
-		await waitFor(() => {
-			expect(mockSetLocalStorageCheckoutData).toHaveBeenCalled();
+			total: totalWith({
+				price: "16.30",
+				servicesSubTotal: {qty: 1, price: "6.00"},
+				tax: {itemsWithTax: [], shipping: {shippingTaxes: "0.30"}, totalTaxAmount: "0.30"},
+			}),
 		});
 
-		const persisted = mockSetLocalStorageCheckoutData.mock.calls[0][0];
-		expect(persisted.order.customer.addresses).toEqual([]);
-		expect(persisted.order.services[0]).toEqual(
+		fireEvent.click(screen.getByRole("radio", {name: PICKUP_OPTION}));
+
+		const {order, total} = await continueToPayment();
+
+		expect(order.customer?.addresses).toEqual([]);
+		expect(order.services?.[0]).toEqual(
 			expect.objectContaining({
 				service_id: SELF_PICKUP_ID,
 				is_delivery: false,
 				total_price: "0.00",
 			}),
 		);
-		expect(persisted.order.paid_at).toBeNull();
-		expect(persisted.order.payment_method_id).toBeNull();
-		expect(persisted.order.paymentMethod).toBeUndefined();
-		expect(persisted.order.tip).toBeUndefined();
-		expect(persisted.order.delivery_time).toBeUndefined();
-		expect(persisted.order.custom_attrs.checkoutCompleted).toBeUndefined();
-		expect(persisted.order.service_total_price).toBe("0.00");
-		expect(persisted.order.custom_attrs.shippingRate).toBe("0.00");
-		expect(persisted.order.custom_attrs.shippingTax).toBe(0);
-		expect(persisted.total.servicesSubTotal.price).toBe("0.00");
-		expect(persisted.total.tax.shipping.shippingTaxes).toBe("0");
-		expect(persisted.total.tax.totalTaxAmount).toBe("0");
-		expect(persisted.total.price).toBe("10.00");
-		expect(mockDispatch).toHaveBeenCalledWith(
-			expect.objectContaining({type: "app/setOrder", payload: persisted.order}),
-		);
-		expect(mockDispatch).toHaveBeenCalledWith(
-			expect.objectContaining({type: "app/setTotal", payload: persisted.total}),
-		);
+		expect(order.paid_at).toBeNull();
+		expect(order.payment_method_id).toBeNull();
+		expect(order.paymentMethod).toBeUndefined();
+		expect(order.tip).toBeUndefined();
+		expect(order.delivery_time).toBeUndefined();
+		expect(order.custom_attrs.checkoutCompleted).toBeUndefined();
+		expect(order.service_total_price).toBe("0.00");
+		expect(order.custom_attrs.shippingRate).toBe("0.00");
+		expect(order.custom_attrs.shippingTax).toBe(0);
+		expect(total.servicesSubTotal.price).toBe("0.00");
+		expect(total.tax.shipping.shippingTaxes).toBe("0");
+		expect(total.tax.totalTaxAmount).toBe("0");
+		expect(total.price).toBe("10.00");
+		expect(store.getState().app.order).toEqual(order);
+		expect(store.getState().app.total).toEqual(total);
 	});
 
 	it("persists submitted shipping names and keeps billing names from the billing form", async () => {
-		mockRequestDeliveryQuote.mockResolvedValue({status: "out_of_range", maxKm: 30});
-		render(<ShippingForm shippingPage={shippingPage()} />);
-
-		fillRequiredShippingAddressFields({
-			first_name: "Submitted",
-			last_name: "Recipient",
-		});
-		fireEvent.change(screen.getByLabelText("Billing first name"), {
-			target: {value: "Billing"},
-		});
-		fireEvent.change(screen.getByLabelText("Billing last name"), {
-			target: {value: "Payer"},
+		const {continueToPayment} = setup({
+			order: {services: [shippingService()]},
+			deliveryQuote: vi.fn<CheckoutApiHandler>(quoteReply(outOfRangeQuote)),
 		});
 
-		fireEvent.click(
-			screen.getByRole("button", {name: "shippingForm.continueToPayment"}),
-		);
-
-		await waitFor(() => {
-			expect(mockSetLocalStorageCheckoutData).toHaveBeenCalled();
+		fillAddress(addressSection("Shipping address"), {
+			firstName: "Submitted",
+			lastName: "Recipient",
 		});
+		const billingAddress = addressSection("Billing address");
+		fireEvent.change(billingAddress.getByLabelText(/^First name/), {target: {value: "Billing"}});
+		fireEvent.change(billingAddress.getByLabelText(/^Last name/), {target: {value: "Payer"}});
 
-		const savedOrder = mockSetLocalStorageCheckoutData.mock.calls[0][0].order;
+		const {order} = await continueToPayment();
+		const savedAddress = (type: TAddressType) => order.customer?.addresses.find((address) => address.type === type);
 
-		const shippingAddress = savedOrder.customer.addresses.find(
-			(address: any) => address.type === "shipping",
+		expect(savedAddress(TAddressType.billing)).toEqual(
+			expect.objectContaining({first_name: "Billing", last_name: "Payer"}),
 		);
-
-		const billingAddress = savedOrder.customer.addresses.find(
-			(address: any) => address.type === "billing",
+		expect(savedAddress(TAddressType.shipping)).toEqual(
+			expect.objectContaining({first_name: "Submitted", last_name: "Recipient"}),
 		);
-
-		expect(billingAddress).toEqual(
-			expect.objectContaining({
-				first_name: "Billing",
-				last_name: "Payer",
-			}),
-		);
-		expect(shippingAddress).toEqual(
-			expect.objectContaining({
-				first_name: "Submitted",
-				last_name: "Recipient",
-			}),
-		);
-		expect(shippingAddress).not.toHaveProperty("phone");
-		expect(billingAddress).not.toHaveProperty("phone");
+		expect(savedAddress(TAddressType.shipping)).not.toHaveProperty("phone");
+		expect(savedAddress(TAddressType.billing)).not.toHaveProperty("phone");
 	});
 });

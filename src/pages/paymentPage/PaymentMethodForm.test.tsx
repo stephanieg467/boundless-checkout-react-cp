@@ -1,663 +1,429 @@
-import {vi, type Mock} from "vitest";
-import {render, screen, waitFor} from "@testing-library/react";
+import {act, screen, waitFor} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import {TPublishingStatus} from "../../types/Order";
-import PaymentMethodForm from "./PaymentMethodForm";
-import {CREDIT_CARD_PAYMENT_METHOD, DELIVERY_ID, PAY_IN_STORE_PAYMENT_METHOD, SELF_PICKUP_ID} from "../../constants";
-import {PaymentOutcomeError, completeCreditCardPaymentOutcome} from "../../lib/paymentOutcome";
+import PayfirmaIframeTransaction from "merrco-payfirma-simple-pay-module";
+import {vi} from "vitest";
+import {
+	completeCustomer,
+	completeShippingAddress,
+	deliveryService,
+	orderWith,
+	pickupService,
+	stepperWith,
+	totalWith,
+} from "../../__tests__/checkoutPageTestUtils";
+import {
+	renderCheckout,
+	stubCheckoutApi,
+	type CheckoutApiHandler,
+} from "../../__tests__/checkoutTestHarness";
+import {CREDIT_CARD_PAYMENT_METHOD, PAY_IN_STORE_PAYMENT_METHOD} from "../../constants";
+import {setLocalStorageCheckoutData} from "../../hooks/checkoutData";
 import {getCheckoutStepWarning} from "../../lib/checkoutGuards";
-import {setCurrentStep, setStepWarning} from "../../redux/reducers/app";
+import type {TOnThankYouPage} from "../../redux/reducers/app";
 import {TCheckoutStep} from "../../types/common";
+import type {IOrderWithCustmAttr, IPaymentMethod} from "../../types/Order";
+import PaymentMethodForm from "./PaymentMethodForm";
 
-const mockDispatch = vi.fn();
+const PAID_AT = "2026-05-23T12:00:00.000Z";
 
-let mockState: any = {};
+const COMPLETION_FAILED = "Unable to complete your order. Please try again.";
 
-let mockCheckoutData: any = {};
-
-const mockOnThankYouPage = vi.fn();
-
-const mockSubmitPayment = vi.fn();
-
-const mockRecordApprovedPayment = vi.fn();
-
-vi.mock("../../hooks/redux", () => ({
-	useAppSelector: (selector: any) => selector(mockState),
-	useAppDispatch: () => mockDispatch,
-}));
-
-vi.mock("../../lib/paymentOutcome", async () => {
-	const original = await vi.importActual<typeof import("../../lib/paymentOutcome")>("../../lib/paymentOutcome");
-
-	return {
-		...original,
-		completeCreditCardPaymentOutcome: vi.fn(original.completeCreditCardPaymentOutcome),
-	};
-});
-
-vi.mock("../../hooks/checkoutData", () => ({
-	getCheckoutData: vi.fn(() => mockCheckoutData),
-	setLocalStorageCheckoutData: vi.fn((updates) => {
-		mockCheckoutData = {...mockCheckoutData, ...updates};
-	}),
-}));
-
-vi.mock("../../contexts/CheckoutConfigContext", () => ({
-	useCheckoutConfig: () => ({
-		onThankYouPage: mockOnThankYouPage,
-		payfirmaInfo: {token: "payfirma-api-key", environment: "TEST", endpoint: ""},
-	}),
-}));
-
-vi.mock("../../hooks/useDeliveryTimes", () => ({
-	useDeliveryTimes: () => ({
-		isLoading: false,
-		isError: false,
-		data: {
-			isNextDay: false,
-			times: [
-				{label: "10:00 AM", applyDeliveryFee: true},
-				{label: "11:00 AM", applyDeliveryFee: true},
-			],
-		},
-	}),
-}));
-
-vi.mock("../../hooks/useCreditCardPaymentOutcome", () => ({
-	useCreditCardPaymentOutcome: () => ({
-		recordApprovedPayment: mockRecordApprovedPayment,
-	}),
-}));
-
-vi.mock("./PayHQ/PayHQ", async () => {
-	const React = await vi.importActual<typeof import("react")>("react");
-
-	// The PayHQ mock only resolves `submitPayment()`.
-	// PaymentMethodForm records the payment approval from that result,
-	// serving as a single source of truth.
-	return {
-		default: React.forwardRef((_props: any, ref: any) => {
-			React.useImperativeHandle(ref, () => ({
-				submitPayment: mockSubmitPayment,
-			}));
-
-			return <div data-testid="payhq">PayHQ mock</div>;
-		}),
-	};
-});
-
-const creditCardMethod = {
+const creditCardMethod: IPaymentMethod = {
 	payment_method_id: CREDIT_CARD_PAYMENT_METHOD,
 	title: "Credit Card",
-} as any;
-
-const payInStoreMethod = {
-	payment_method_id: PAY_IN_STORE_PAYMENT_METHOD,
-	title: "Pay in store",
-} as any;
-
-const completeShippingAddress = (overrides: any = {}) => ({
-	type: "shipping",
-	first_name: "Ada",
-	last_name: "Lovelace",
-	address_line_1: "123 Main St",
-	city: "Penticton",
-	state: "BC",
-	zip: "V2A 1A1",
-	...overrides,
-});
-
-const completeCustomer = (overrides: any = {}) => ({
-	id: "customer-1",
-	first_name: "Ada",
-	last_name: "Lovelace",
-	email: "ada@example.com",
-	phone: "2505551234",
-	dob: "1990-01-01",
-	addresses: [completeShippingAddress()],
-	...overrides,
-});
-
-const pickupService = (overrides: any = {}) => ({
-	service_id: SELF_PICKUP_ID,
-	serviceDelivery: {
-		title: "Self Pickup",
-		delivery: {
-			alias: "selfPickup",
-			title: "Self Pickup",
-		},
-	},
-	...overrides,
-});
-
-const deliveryService = (overrides: any = {}) => ({
-	service_id: DELIVERY_ID,
-	serviceDelivery: {
-		title: "Delivery",
-		delivery: {
-			alias: "delivery",
-			title: "Delivery",
-		},
-	},
-	...overrides,
-});
-
-const checkoutSteps = [
-	TCheckoutStep.contactInfo,
-	TCheckoutStep.shippingAddress,
-	TCheckoutStep.paymentMethod,
-];
-
-const completeStepper = {
-	currentStep: TCheckoutStep.paymentMethod,
-	steps: checkoutSteps,
-	filledSteps: [TCheckoutStep.contactInfo, TCheckoutStep.shippingAddress],
 };
 
-function makeOrder(overrides: any = {}) {
-	return {
-		id: "order-1",
-		status_id: null,
-		payment_method_id: CREDIT_CARD_PAYMENT_METHOD,
-		paid_at: null,
-		service_total_price: "0.00",
-		payment_mark_up: null,
-		total_price: "100.00",
-		discount_for_order: null,
-		tax_amount: "0.00",
-		publishing_status: TPublishingStatus.published,
-		created_at: "2026-05-23T00:00:00.000Z",
-		tax_calculations: null,
-		custom_attrs: {},
-		tip: "0.00",
-		services: [pickupService()],
-		customer: completeCustomer(),
-		...overrides,
-	};
-}
+const payInStoreMethod: IPaymentMethod = {
+	payment_method_id: PAY_IN_STORE_PAYMENT_METHOD,
+	title: "Pay in store",
+};
 
-const total = {
+const makeCustomer = (overrides: Parameters<typeof completeCustomer>[0] = {}) =>
+	completeCustomer({addresses: [completeShippingAddress()], ...overrides});
+
+const makeOrder = (overrides: Partial<IOrderWithCustmAttr> = {}) => orderWith({
+	payment_method_id: CREDIT_CARD_PAYMENT_METHOD,
+	service_total_price: "0.00",
+	total_price: "100.00",
+	tax_amount: "0.00",
+	tip: "0.00",
+	services: [pickupService()],
+	customer: makeCustomer(),
+	...overrides,
+});
+
+const freshDeliveryQuote = () => ({
+	deliveryQuote: {fee: "6.00", zoneLabel: "Naramata", quotedAt: Date.now()},
+});
+
+const total = totalWith({
 	price: "100.00",
 	itemsSubTotal: {price: "100.00", qty: 1},
-	discount: "0",
-	tax: {totalTaxAmount: "0.00"},
-	servicesSubTotal: {price: "0.00", qty: 0},
-} as any;
+});
 
-const items: any[] = [];
+const saveOrder = (order: IOrderWithCustmAttr) => setLocalStorageCheckoutData({order, total});
 
-function setup({
+const approveSale: CheckoutApiHandler = () => Response.json({success: true, paidAt: PAID_AT});
+
+const setup = ({
 	order = makeOrder(),
 	paymentMethods = [creditCardMethod],
+	payfirmaSale = vi.fn<CheckoutApiHandler>(approveSale),
+	onThankYouPage = vi.fn<TOnThankYouPage>(async () => {}),
 }: {
-	order?: any;
-	paymentMethods?: any[];
-} = {}) {
-	const stepper = {...completeStepper};
-	mockState = {app: {order, total, items, stepper}};
-	mockCheckoutData = {order, total, items, stepper};
+	order?: IOrderWithCustmAttr | null;
+	paymentMethods?: IPaymentMethod[];
+	payfirmaSale?: ReturnType<typeof vi.fn<CheckoutApiHandler>>;
+	onThankYouPage?: ReturnType<typeof vi.fn<TOnThankYouPage>>;
+} = {}) => {
+	const checkoutOrder = order ?? undefined;
+	stubCheckoutApi({"/api/payfirmaSale": payfirmaSale});
+	setLocalStorageCheckoutData({order: checkoutOrder, total});
 
-	return render(
-		<PaymentMethodForm
-			paymentPage={{paymentMethods} as any}
-		/>,
-	);
-}
-
-async function expectRedirectedToCheckoutStep(step: TCheckoutStep) {
-	await waitFor(() => {
-		expect(mockDispatch).toHaveBeenCalledWith(setCurrentStep(step));
+	const {store} = renderCheckout(<PaymentMethodForm paymentPage={{paymentMethods}} />, {
+		app: {
+			order: checkoutOrder,
+			total,
+			items: [],
+			stepper: stepperWith({
+				currentStep: TCheckoutStep.paymentMethod,
+				filledSteps: [TCheckoutStep.contactInfo, TCheckoutStep.shippingAddress],
+			}),
+		},
+		config: {onThankYouPage},
 	});
-	expect(mockDispatch).toHaveBeenCalledWith(
-		setStepWarning(getCheckoutStepWarning(step)),
-	);
-}
+
+	const expectRedirectedTo = async (step: TCheckoutStep) => {
+		await waitFor(() => expect(store.getState().app.stepper?.currentStep).toBe(step));
+		expect(store.getState().app.stepWarning).toEqual(getCheckoutStepWarning(step));
+	};
+
+	return {store, payfirmaSale, onThankYouPage, expectRedirectedTo};
+};
+
+const setupUser = () => userEvent.setup({advanceTimers: vi.advanceTimersByTime});
+
+// Runs a second of pending timers first, so a late duplicate completion is counted too.
+const expectCompletionAttempts = async (
+	onThankYouPage: ReturnType<typeof vi.fn<TOnThankYouPage>>,
+	attempts: number,
+) => {
+	await act(() => vi.advanceTimersByTimeAsync(1000));
+	expect(onThankYouPage).toHaveBeenCalledTimes(attempts);
+};
+
+const payButton = () => screen.getByRole("button", {name: "Pay and complete order"});
+
+const completeButton = () => screen.getByRole("button", {name: "Complete order"});
+
+const completedOrder = (order: Partial<IOrderWithCustmAttr> = {}) => expect.objectContaining({
+	order: expect.objectContaining({
+		...order,
+		custom_attrs: expect.objectContaining({checkoutCompleted: true}),
+	}),
+});
 
 describe("PaymentMethodForm shared PayHQ submit button", () => {
-	const originalScrollIntoView = Element.prototype.scrollIntoView;
-	let paymentFormEl: HTMLDivElement | null = null;
-
-	beforeAll(() => {
+	beforeEach(() => {
+		vi.useFakeTimers({shouldAdvanceTime: true});
 		Element.prototype.scrollIntoView = vi.fn();
-	});
-
-	afterAll(() => {
-		if (originalScrollIntoView === undefined) {
-			delete (Element.prototype as any).scrollIntoView;
-		} else {
-			Element.prototype.scrollIntoView = originalScrollIntoView;
-		}
+		vi.spyOn(PayfirmaIframeTransaction.prototype, "getPaymentToken")
+			.mockResolvedValue({payment_token: "card-token"});
 	});
 
 	afterEach(() => {
-		if (paymentFormEl) {
-			document.body.removeChild(paymentFormEl);
-			paymentFormEl = null;
-		}
-	});
-
-	beforeEach(() => {
-		vi.clearAllMocks();
-		mockSubmitPayment.mockResolvedValue({paidAt: "2026-05-23T12:00:00.000Z"});
-		mockRecordApprovedPayment.mockImplementation(({paidAt}: {paidAt: string}) => {
-			mockCheckoutData = {
-				...mockCheckoutData,
-				order: {...mockCheckoutData.order, paid_at: paidAt},
-			};
-		});
-		mockOnThankYouPage.mockResolvedValue(undefined);
+		vi.useRealTimers();
+		vi.restoreAllMocks();
+		vi.unstubAllGlobals();
+		localStorage.clear();
+		Reflect.deleteProperty(Element.prototype, "scrollIntoView");
 	});
 
 	it("uses the single visible button to pay by card and complete checkout", async () => {
-		const user = userEvent.setup();
+		const user = setupUser();
+		const {store, payfirmaSale, onThankYouPage} = setup();
 
-		setup();
+		expect(screen.getByRole("heading", {name: "Payment details"})).toBeInTheDocument();
+		expect(screen.getAllByRole("button", {name: /pay|complete/i})).toEqual([payButton()]);
 
-		expect(screen.getByTestId("payhq")).toBeInTheDocument();
-		expect(screen.queryByRole("button", {name: /^pay$/i})).not.toBeInTheDocument();
-		expect(screen.queryByRole("button", {name: /^complete order$/i})).not.toBeInTheDocument();
+		await user.click(payButton());
 
-		const actionButtons = screen.getAllByRole("button").filter(b => b.textContent?.match(/pay|complete/i));
-		expect(actionButtons).toHaveLength(1);
-
-		await user.click(screen.getByRole("button", {name: /^pay and complete order$/i}));
-
+		// Completion re-reads the saved order, so paid_at proves the approval was recorded first.
 		await waitFor(() => {
-			expect(mockSubmitPayment).toHaveBeenCalledTimes(1);
+			expect(onThankYouPage).toHaveBeenCalledWith(completedOrder({paid_at: PAID_AT, tip: "0.00"}));
 		});
-		expect(mockRecordApprovedPayment).toHaveBeenCalledTimes(1);
-		expect(mockRecordApprovedPayment).toHaveBeenCalledWith({
-			paidAt: "2026-05-23T12:00:00.000Z",
-			tip: "",
-		});
-
-		await waitFor(() => {
-			expect(mockOnThankYouPage).toHaveBeenCalledTimes(1);
-		});
-
-		const [checkoutArg] = mockOnThankYouPage.mock.calls[0];
-		expect(checkoutArg.order.paid_at).toBe("2026-05-23T12:00:00.000Z");
-		expect(checkoutArg.order.custom_attrs.checkoutCompleted).toBe(true);
-
-		expect(mockRecordApprovedPayment.mock.invocationCallOrder[0]).toBeLessThan(
-			mockOnThankYouPage.mock.invocationCallOrder[0]
-		);
+		await expectCompletionAttempts(onThankYouPage, 1);
+		expect(payfirmaSale).toHaveBeenCalledTimes(1);
+		expect(store.getState().app.order?.paid_at).toBe(PAID_AT);
 	});
 
 	it("uses the latest persisted tipped total when completing checkout after card approval", async () => {
-		const user = userEvent.setup();
+		const user = setupUser();
 
-		const deliveryOrder = makeOrder({
-			custom_attrs: {deliveryQuote: {fee: "6.00", zoneLabel: "Naramata", quotedAt: Date.now()}},
-			services: [{service_id: DELIVERY_ID, serviceDelivery: {delivery: {title: "Delivery"}}}],
-			delivery_time: "10:00 AM",
-			total_price: "100.00",
-			tip: "0.00",
+		const {onThankYouPage} = setup({
+			order: makeOrder({
+				custom_attrs: freshDeliveryQuote(),
+				services: [deliveryService()],
+				delivery_time: "10am - 11am",
+			}),
 		});
 
-		const tippedTotal = {...total, price: "105.00"};
-
-		mockRecordApprovedPayment.mockImplementation(({paidAt}: {paidAt: string}) => {
-			mockCheckoutData = {
-				...mockCheckoutData,
-				order: {
-					...mockCheckoutData.order,
-					paid_at: paidAt,
-					tip: "5",
-					total_price: "105.00",
-				},
-				total: tippedTotal,
-			};
-
-			return {order: mockCheckoutData.order, total: mockCheckoutData.total};
-		});
-
-		setup({order: deliveryOrder});
-
-		const tipInput = screen.getByRole("spinbutton", {name: /tip/i});
-		await user.clear(tipInput);
+		await user.clear(screen.getByRole("spinbutton", {name: "Tip"}));
 		await user.paste("5");
+		await user.click(payButton());
 
-		await user.click(screen.getByRole("button", {name: /^pay and complete order$/i}));
-
-		await waitFor(() => expect(mockOnThankYouPage).toHaveBeenCalledTimes(1));
-
-		const [checkoutArg] = mockOnThankYouPage.mock.calls[0];
-		expect(checkoutArg.order.paid_at).toBe("2026-05-23T12:00:00.000Z");
-		expect(checkoutArg.order.tip).toBe("5");
-		expect(checkoutArg.order.total_price).toBe("105.00");
-		expect(checkoutArg.order.delivery_time).toBe("10:00 AM");
-		expect(checkoutArg.total.price).toBe("105.00");
+		await waitFor(() => {
+			expect(onThankYouPage).toHaveBeenCalledWith(completedOrder({
+				paid_at: PAID_AT,
+				tip: "5",
+				total_price: "105.00",
+				delivery_time: "10am - 11am",
+			}));
+		});
+		await expectCompletionAttempts(onThankYouPage, 1);
+		expect(onThankYouPage.mock.lastCall?.[0].total.price).toBe("105.00");
 	});
 
 	it("does not revalidate delivery_time from the latest persisted order before submitting PayHQ payment", async () => {
-		const user = userEvent.setup();
-
-		setup({order: makeOrder({services: [pickupService()]})});
+		const user = setupUser();
+		const {payfirmaSale, onThankYouPage} = setup({order: makeOrder({services: [pickupService()]})});
 
 		// Simulate persisted checkout data changing from pickup to Delivery after render.
-		mockCheckoutData = {
-			...mockCheckoutData,
-			order: makeOrder({
-				delivery_time: "",
-				custom_attrs: {deliveryQuote: {fee: "6.00", zoneLabel: "Naramata", quotedAt: Date.now()}},
-				services: [deliveryService()],
-			}),
-		};
+		saveOrder(makeOrder({
+			delivery_time: "",
+			custom_attrs: freshDeliveryQuote(),
+			services: [deliveryService()],
+		}));
 
-		await user.click(screen.getByRole("button", {name: /^pay and complete order$/i}));
+		await user.click(payButton());
 
-		await waitFor(() => expect(mockSubmitPayment).toHaveBeenCalledTimes(1));
+		await waitFor(() => {
+			expect(onThankYouPage).toHaveBeenCalledWith(completedOrder({paid_at: PAID_AT, delivery_time: ""}));
+		});
+		await expectCompletionAttempts(onThankYouPage, 1);
+		expect(payfirmaSale).toHaveBeenCalledTimes(1);
 		expect(screen.queryByText("Delivery time is required")).not.toBeInTheDocument();
-		expect(mockRecordApprovedPayment).toHaveBeenCalledTimes(1);
-		await waitFor(() => expect(mockOnThankYouPage).toHaveBeenCalledTimes(1));
 	});
 
 	it("blocks payment for a restored Delivery address without a quote before contacting PayHQ", async () => {
-		const user = userEvent.setup();
-		setup({order: makeOrder({services: [deliveryService()]})});
+		const user = setupUser();
 
-		await user.click(screen.getByRole("button", {name: /^pay and complete order$/i}));
+		const {payfirmaSale, onThankYouPage, expectRedirectedTo} = setup({
+			order: makeOrder({services: [deliveryService()]}),
+		});
 
-		await expectRedirectedToCheckoutStep(TCheckoutStep.shippingAddress);
-		expect(mockSubmitPayment).not.toHaveBeenCalled();
-		expect(mockRecordApprovedPayment).not.toHaveBeenCalled();
-		expect(mockOnThankYouPage).not.toHaveBeenCalled();
+		await user.click(payButton());
+
+		await expectRedirectedTo(TCheckoutStep.shippingAddress);
+		expect(payfirmaSale).not.toHaveBeenCalled();
+		expect(onThankYouPage).not.toHaveBeenCalled();
 	});
 
 	it("does not recharge when the latest persisted credit-card order is already paid", async () => {
-		const user = userEvent.setup();
-		const paidAt = "2026-05-23T11:30:00.000Z";
-
-		setup({order: makeOrder({paid_at: null})});
+		const user = setupUser();
+		const earlierPaidAt = "2026-05-23T11:30:00.000Z";
+		const {payfirmaSale, onThankYouPage} = setup({order: makeOrder({paid_at: null})});
 
 		// Simulate another completion path recording payment after render but before click.
-		mockCheckoutData = {
-			...mockCheckoutData,
-			order: makeOrder({paid_at: paidAt}),
-		};
+		saveOrder(makeOrder({paid_at: earlierPaidAt}));
 
-		await user.click(screen.getByRole("button", {name: /^pay and complete order$/i}));
+		await user.click(payButton());
 
-		await waitFor(() => expect(mockOnThankYouPage).toHaveBeenCalledTimes(1));
-		expect(mockSubmitPayment).not.toHaveBeenCalled();
-		expect(mockRecordApprovedPayment).not.toHaveBeenCalled();
-
-		const [checkoutArg] = mockOnThankYouPage.mock.calls[0];
-		expect(checkoutArg.order.paid_at).toBe(paidAt);
-		expect(checkoutArg.order.custom_attrs.checkoutCompleted).toBe(true);
+		await waitFor(() => {
+			expect(onThankYouPage).toHaveBeenCalledWith(completedOrder({paid_at: earlierPaidAt}));
+		});
+		await expectCompletionAttempts(onThankYouPage, 1);
+		expect(payfirmaSale).not.toHaveBeenCalled();
 	});
 
 	it("blocks credit-card payment when the latest persisted customer is incomplete", async () => {
-		const user = userEvent.setup();
-
-		setup();
+		const user = setupUser();
+		const {payfirmaSale, onThankYouPage, expectRedirectedTo} = setup();
 
 		// Simulate persisted checkout data becoming stale after render but before payment submission.
-		mockCheckoutData = {
-			...mockCheckoutData,
-			order: makeOrder({customer: completeCustomer({phone: ""})}),
-		};
+		saveOrder(makeOrder({customer: makeCustomer({phone: ""})}));
 
-		await user.click(screen.getByRole("button", {name: /^pay and complete order$/i}));
+		await user.click(payButton());
 
-		await expectRedirectedToCheckoutStep(TCheckoutStep.contactInfo);
-		expect(mockSubmitPayment).not.toHaveBeenCalled();
-		expect(mockRecordApprovedPayment).not.toHaveBeenCalled();
-		expect(mockOnThankYouPage).not.toHaveBeenCalled();
+		await expectRedirectedTo(TCheckoutStep.contactInfo);
+		expect(payfirmaSale).not.toHaveBeenCalled();
+		expect(onThankYouPage).not.toHaveBeenCalled();
 	});
 
 	it("blocks credit-card payment when latest persisted contact is complete but shipping is incomplete", async () => {
-		const user = userEvent.setup();
-
-		setup();
+		const user = setupUser();
+		const {payfirmaSale, onThankYouPage, expectRedirectedTo} = setup();
 
 		// Simulate persisted checkout data changing after render; the submit guard must read this order.
-		mockCheckoutData = {
-			...mockCheckoutData,
-			order: makeOrder({
-				customer: completeCustomer({addresses: []}),
-				services: [deliveryService()],
-			}),
-		};
+		saveOrder(makeOrder({
+			customer: makeCustomer({addresses: []}),
+			services: [deliveryService()],
+		}));
 
-		await user.click(screen.getByRole("button", {name: /^pay and complete order$/i}));
+		await user.click(payButton());
 
-		await expectRedirectedToCheckoutStep(TCheckoutStep.shippingAddress);
-		expect(mockSubmitPayment).not.toHaveBeenCalled();
-		expect(mockRecordApprovedPayment).not.toHaveBeenCalled();
-		expect(mockOnThankYouPage).not.toHaveBeenCalled();
+		await expectRedirectedTo(TCheckoutStep.shippingAddress);
+		expect(payfirmaSale).not.toHaveBeenCalled();
+		expect(onThankYouPage).not.toHaveBeenCalled();
 	});
 
 	it("retries only checkout completion after card approval when checkout completion fails", async () => {
-		const user = userEvent.setup();
-		const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-		const checkoutCompletionError = new Error("temporary checkout failure");
-		mockOnThankYouPage
-			.mockRejectedValueOnce(checkoutCompletionError)
-			.mockResolvedValueOnce(undefined);
+		const user = setupUser();
+		vi.spyOn(console, "error").mockImplementation(() => {});
 
-		try {
-			setup();
+		const {payfirmaSale, onThankYouPage} = setup({
+			onThankYouPage: vi.fn<TOnThankYouPage>(async () => {})
+				.mockRejectedValueOnce(new Error("temporary checkout failure")),
+		});
 
-			const button = screen.getByRole("button", {name: /^pay and complete order$/i});
-			await user.click(button);
+		await user.click(payButton());
 
-			expect(await screen.findByText("Unable to complete your order. Please try again.")).toBeInTheDocument();
-			expect(consoleSpy).toHaveBeenCalledWith(
-				"[useSavePaymentMethod] Checkout completion failed",
-				checkoutCompletionError
-			);
-			expect(mockSubmitPayment).toHaveBeenCalledTimes(1);
+		expect(await screen.findByText(COMPLETION_FAILED)).toBeInTheDocument();
+		await expectCompletionAttempts(onThankYouPage, 1);
+		expect(payfirmaSale).toHaveBeenCalledTimes(1);
 
-			await user.click(screen.getByRole("button", {name: /^complete order$/i}));
+		await user.click(completeButton());
 
-			await waitFor(() => expect(mockOnThankYouPage).toHaveBeenCalledTimes(2));
-			expect(mockSubmitPayment).toHaveBeenCalledTimes(1);
-			expect(mockRecordApprovedPayment).toHaveBeenCalledTimes(1);
-		} finally {
-			consoleSpy.mockRestore();
-		}
+		await waitFor(() => expect(onThankYouPage).toHaveResolved());
+		expect(onThankYouPage).toHaveBeenLastCalledWith(completedOrder({paid_at: PAID_AT}));
+		await expectCompletionAttempts(onThankYouPage, 2);
+		expect(payfirmaSale).toHaveBeenCalledTimes(1);
 	});
 
 	it("blocks card-approved checkout completion retry when latest persisted prerequisites are incomplete", async () => {
-		const user = userEvent.setup();
-		const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-		const checkoutCompletionError = new Error("temporary checkout failure");
-		mockOnThankYouPage
-			.mockRejectedValueOnce(checkoutCompletionError)
-			.mockResolvedValueOnce(undefined);
+		const user = setupUser();
+		vi.spyOn(console, "error").mockImplementation(() => {});
 
-		try {
-			setup();
+		const {payfirmaSale, onThankYouPage, expectRedirectedTo} = setup({
+			onThankYouPage: vi.fn<TOnThankYouPage>(async () => {})
+				.mockRejectedValueOnce(new Error("temporary checkout failure")),
+		});
 
-			await user.click(screen.getByRole("button", {name: /^pay and complete order$/i}));
+		await user.click(payButton());
+		expect(await screen.findByText(COMPLETION_FAILED)).toBeInTheDocument();
+		await expectCompletionAttempts(onThankYouPage, 1);
 
-			expect(await screen.findByText("Unable to complete your order. Please try again.")).toBeInTheDocument();
-			expect(consoleSpy).toHaveBeenCalledWith(
-				"[useSavePaymentMethod] Checkout completion failed",
-				checkoutCompletionError
-			);
-			expect(mockSubmitPayment).toHaveBeenCalledTimes(1);
-			expect(mockOnThankYouPage).toHaveBeenCalledTimes(1);
+		onThankYouPage.mockClear();
+		saveOrder(makeOrder({paid_at: PAID_AT, customer: makeCustomer({phone: ""})}));
 
-			mockOnThankYouPage.mockClear();
-			mockDispatch.mockClear();
-			mockCheckoutData = {
-				...mockCheckoutData,
-				order: makeOrder({
-					paid_at: "2026-05-23T12:00:00.000Z",
-					customer: completeCustomer({phone: ""}),
-				}),
-			};
+		await user.click(completeButton());
 
-			await user.click(screen.getByRole("button", {name: /^complete order$/i}));
-
-			await expectRedirectedToCheckoutStep(TCheckoutStep.contactInfo);
-			expect(mockSubmitPayment).toHaveBeenCalledTimes(1);
-			expect(mockOnThankYouPage).not.toHaveBeenCalled();
-		} finally {
-			consoleSpy.mockRestore();
-		}
+		await expectRedirectedTo(TCheckoutStep.contactInfo);
+		expect(payfirmaSale).toHaveBeenCalledTimes(1);
+		expect(onThankYouPage).not.toHaveBeenCalled();
 	});
 
 	it("keeps non-credit-card methods on the normal Formik submit path", async () => {
-		const user = userEvent.setup();
-		const order = makeOrder({payment_method_id: PAY_IN_STORE_PAYMENT_METHOD});
+		const user = setupUser();
 
-		setup({order, paymentMethods: [payInStoreMethod, creditCardMethod]});
+		const {payfirmaSale, onThankYouPage} = setup({
+			order: makeOrder({payment_method_id: PAY_IN_STORE_PAYMENT_METHOD}),
+			paymentMethods: [payInStoreMethod, creditCardMethod],
+		});
 
-		expect(screen.queryByTestId("payhq")).not.toBeInTheDocument();
+		expect(screen.queryByRole("heading", {name: "Payment details"})).not.toBeInTheDocument();
 
-		await user.click(screen.getByRole("button", {name: /^complete order$/i}));
+		await user.click(completeButton());
 
-		expect(mockSubmitPayment).not.toHaveBeenCalled();
-		expect(mockRecordApprovedPayment).not.toHaveBeenCalled();
-		await waitFor(() => expect(mockOnThankYouPage).toHaveBeenCalledTimes(1));
-
-		const [checkoutArg] = mockOnThankYouPage.mock.calls[0];
-		expect(checkoutArg.order.custom_attrs.checkoutCompleted).toBe(true);
+		await waitFor(() => {
+			expect(onThankYouPage).toHaveBeenCalledWith(completedOrder({paid_at: null}));
+		});
+		await expectCompletionAttempts(onThankYouPage, 1);
+		expect(payfirmaSale).not.toHaveBeenCalled();
 	});
 
 	it("completes checkout from the latest persisted order when render-time Redux order is stale", async () => {
-		const user = userEvent.setup();
-		const latestOrder = makeOrder({payment_method_id: PAY_IN_STORE_PAYMENT_METHOD});
+		const user = setupUser();
 
-		setup({order: null, paymentMethods: [payInStoreMethod, creditCardMethod]});
-
-		// Simulate checkout data being restored after render but before submit.
-		mockCheckoutData = {
-			...mockCheckoutData,
-			order: latestOrder,
-			total,
-			items,
-		};
-
-		await user.click(screen.getByRole("button", {name: /^complete order$/i}));
-
-		await waitFor(() => expect(mockOnThankYouPage).toHaveBeenCalledTimes(1));
-		expect(mockSubmitPayment).not.toHaveBeenCalled();
-		expect(mockDispatch).not.toHaveBeenCalledWith(setCurrentStep(TCheckoutStep.contactInfo));
-
-		const [checkoutArg] = mockOnThankYouPage.mock.calls[0];
-		expect(checkoutArg.order.id).toBe(latestOrder.id);
-		expect(checkoutArg.order.custom_attrs.checkoutCompleted).toBe(true);
-	});
-
-	it("renders server error alert for unhandled PayHQ submit errors", async () => {
-		const user = userEvent.setup();
-		const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-		const submitError = new Error("Card declined");
-		mockSubmitPayment.mockRejectedValue(submitError);
-
-		try {
-			setup();
-
-			await user.click(screen.getByRole("button", {name: /^pay and complete order$/i}));
-
-			await waitFor(() => expect(mockSubmitPayment).toHaveBeenCalledTimes(1));
-			expect(consoleSpy).toHaveBeenCalledWith(
-				"[PaymentMethodForm] submitCreditCardCheckout failed",
-				submitError
-			);
-			expect(await screen.findByRole("alert")).toHaveTextContent("Card declined");
-		} finally {
-			consoleSpy.mockRestore();
-		}
-	});
-
-	it("handles failure to record approved payment gracefully", async () => {
-		const user = userEvent.setup();
-		const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-		const recordError = new Error("Local storage full");
-		mockRecordApprovedPayment.mockImplementation(() => {
-			throw recordError;
+		const {store, payfirmaSale, onThankYouPage} = setup({
+			order: null,
+			paymentMethods: [payInStoreMethod, creditCardMethod],
 		});
 
-		try {
-			setup();
+		// Simulate checkout data being restored after render but before submit.
+		saveOrder(makeOrder({id: "restored-order", payment_method_id: PAY_IN_STORE_PAYMENT_METHOD}));
 
-			const button = screen.getByRole("button", {name: /^pay and complete order$/i});
-			await user.click(button);
+		await user.click(completeButton());
 
-			await waitFor(() => expect(mockSubmitPayment).toHaveBeenCalledTimes(1));
+		await waitFor(() => {
+			expect(onThankYouPage).toHaveBeenCalledWith(completedOrder({id: "restored-order"}));
+		});
+		await expectCompletionAttempts(onThankYouPage, 1);
+		expect(payfirmaSale).not.toHaveBeenCalled();
+		expect(store.getState().app.stepper?.currentStep).toBe(TCheckoutStep.paymentMethod);
+	});
 
-			expect(consoleSpy).toHaveBeenCalledWith(
-				"[PaymentMethodForm] Failed to record approved payment",
-				recordError
-			);
-			expect(await screen.findByRole("alert")).toHaveTextContent(
-				"Your payment was approved but we could not update your order. Please contact support."
-			);
+	it("shows the decline reason when the card is declined", async () => {
+		const user = setupUser();
+		vi.spyOn(console, "error").mockImplementation(() => {});
 
-			// Form submission (onThankYouPage) should not have been called
-			expect(mockOnThankYouPage).not.toHaveBeenCalled();
+		const {payfirmaSale, onThankYouPage} = setup({
+			payfirmaSale: vi.fn<CheckoutApiHandler>(() => Response.json({message: "Card declined"}, {status: 402})),
+		});
 
-			// Button should be re-enabled
-			expect(button).not.toBeDisabled();
-			expect(screen.queryByLabelText("Loading…")).not.toBeInTheDocument();
-		} finally {
-			consoleSpy.mockRestore();
-		}
+		await user.click(payButton());
+
+		expect(await screen.findByRole("alert")).toHaveTextContent("Card declined");
+		expect(payfirmaSale).toHaveBeenCalledTimes(1);
+		expect(onThankYouPage).not.toHaveBeenCalled();
+	});
+
+	it("tells the shopper to contact support when an approved payment cannot be recorded", async () => {
+		const user = setupUser();
+		vi.spyOn(console, "error").mockImplementation(() => {});
+
+		const {payfirmaSale, onThankYouPage} = setup({
+			payfirmaSale: vi.fn<CheckoutApiHandler>((requestBody) => {
+				localStorage.clear();
+
+				return approveSale(requestBody);
+			}),
+		});
+
+		await user.click(payButton());
+
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"Your payment was approved but we could not update your order. Please contact support.",
+		);
+		expect(payfirmaSale).toHaveBeenCalledTimes(1);
+		expect(onThankYouPage).not.toHaveBeenCalled();
+		expect(payButton()).toBeEnabled();
+		expect(screen.queryByLabelText("Loading…")).not.toBeInTheDocument();
 	});
 
 	it("scrolls to the first errored field when credit-card payment validation fails", async () => {
-		const user = userEvent.setup();
-		const scrollIntoViewMock = vi.spyOn(Element.prototype, "scrollIntoView");
+		const user = setupUser();
+		const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView");
 
-		const deliveryOrder = makeOrder({
-			delivery_time: "10:00 AM",
-			services: [deliveryService()],
+		const {payfirmaSale} = setup({
+			order: makeOrder({delivery_time: "10am - 11am", services: [deliveryService()]}),
 		});
 
-		setup({order: deliveryOrder});
-
-		const tipInput = screen.getByRole("spinbutton", {name: /tip/i}) as HTMLInputElement;
+		const tipInput = screen.getByRole("spinbutton", {name: "Tip"});
 		await user.clear(tipInput);
 		await user.paste("-5");
 
-		await user.click(screen.getByRole("button", {name: /^pay and complete order$/i}));
+		await user.click(payButton());
 
-		expect(await screen.findByText(/tip must be positive/i)).toBeInTheDocument();
-
-		expect(scrollIntoViewMock).toHaveBeenCalled();
-		const scrolledElement = scrollIntoViewMock.mock.contexts[0] as HTMLElement;
-		expect(scrolledElement.getAttribute("name")).toBe("tip");
-
-		expect(mockSubmitPayment).not.toHaveBeenCalled();
+		expect(await screen.findByText("Tip must be positive")).toBeInTheDocument();
+		expect(scrollIntoView.mock.contexts[0]).toBe(tipInput);
+		expect(payfirmaSale).not.toHaveBeenCalled();
 	});
 
 	it("handles PaymentOutcomeError with a specific support error message", async () => {
-		const user = userEvent.setup();
-		const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+		const user = setupUser();
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		const {onThankYouPage} = setup({order: makeOrder({paid_at: PAID_AT})});
 
-		// Force checkout completion logic to throw PaymentOutcomeError
-		(completeCreditCardPaymentOutcome as Mock).mockImplementationOnce(() => {
-			throw new PaymentOutcomeError("tip mismatch");
-		});
+		saveOrder(makeOrder({paid_at: PAID_AT, tip: "5"}));
 
-		try {
-			setup({
-				order: {...makeOrder(), paid_at: "2026-05-23T12:00:00.000Z"}, // Payment already approved
-				paymentMethods: [creditCardMethod],
-			});
+		await user.click(completeButton());
 
-			// Submit form
-			const button = screen.getByRole("button", {name: /^complete order$/i});
-			await user.click(button);
-
-			expect(consoleSpy).toHaveBeenCalledWith(
-				"[useSavePaymentMethod] PaymentOutcomeError during checkout completion",
-				expect.any(PaymentOutcomeError)
-			);
-
-			const alert = await screen.findByRole("alert");
-			expect(alert).toHaveTextContent("Order data error: tip mismatch Please contact support.");
-			expect(alert).not.toHaveTextContent("Please try again.");
-
-			expect(mockOnThankYouPage).not.toHaveBeenCalled();
-		} finally {
-			consoleSpy.mockRestore();
-		}
+		// A paid order also shows PayHQ's own approval alert, so this looks for the message itself.
+		expect(await screen.findByText(
+			"Order data error: Submitted tip does not match the tip already recorded on this order. Please contact support.",
+		)).toBeInTheDocument();
+		expect(screen.queryByText(/Please try again/)).not.toBeInTheDocument();
+		expect(onThankYouPage).not.toHaveBeenCalled();
 	});
 });

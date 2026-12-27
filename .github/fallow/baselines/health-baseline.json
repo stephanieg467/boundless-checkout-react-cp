@@ -1,11 +1,6 @@
 {
   "kind": "health",
   "finding_counts": {
-    "src/components/cart/CartDiscountForm.tsx": {
-      "crap_high": {
-        "count": 1
-      }
-    },
     "src/lib/deliveryTimes.ts": {
       "crap_high": {
         "count": 1
@@ -24,8 +19,9 @@
     "src/pages/ShippingPage.tsx:hidden coupling",
     "src/pages/PaymentPage.tsx:hidden coupling",
     "src/components/ContactInformationForm.tsx:hidden coupling",
-    "src/pages/shippingPage/ShippingForm.test.tsx:hidden coupling",
-    "src/pages/paymentPage/PayHQ/PayHQ.tsx:complexity",
-    "src/lib/checkoutGuards.test.ts:hidden coupling"
+    "src/__tests__/DeliveryDetailsPage.test.tsx:hidden coupling",
+    "src/__tests__/PaymentPage.test.tsx:hidden coupling",
+    "src/__tests__/ShippingPage.test.tsx:hidden coupling",
+    "src/pages/paymentPage/PayHQ/PayHQ.tsx:complexity"
   ]
 }
