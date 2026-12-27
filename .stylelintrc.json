@@ -1,28 +1,25 @@
 {
-	"extends": "stylelint-config-sass-guidelines",
-	"plugins": ["stylelint-order"],
+	"plugins": ["@stylistic/stylelint-plugin", "stylelint-order"],
 	"rules": {
 		"@stylistic/indentation": "tab",
-		"@stylistic/function-parentheses-space-inside": "never",
-		"order/order": [
-			[
-				"custom-properties",
-				"dollar-variables",
-				{"type": "at-rule", "name": "extend"},
-				{"type": "at-rule", "name": "include", "hasBlock": false},
-				"declarations",
-				{"type": "at-rule", "name": "include", "hasBlock": true},
-				"rules"
-			]
-		],
-		"order/properties-alphabetical-order": true,
-		"scss/at-mixin-pattern": "^[a-z]+([a-z0-9-]+[a-z0-9]+)?$",
-		"scss/no-global-function-names": null,
+		"@stylistic/string-quotes": "single",
+		"block-no-empty": true,
+		"color-hex-length": "short",
+		"color-named": "never",
+		"color-no-invalid-hex": true,
+		"function-url-quotes": "always",
+		"length-zero-no-unit": true,
 		"max-nesting-depth": 5,
+		"no-invalid-double-slash-comments": true,
+		"order/order": ["custom-properties", "declarations", "rules"],
+		"order/properties-alphabetical-order": true,
+		"property-no-unknown": true,
+		"selector-disallowed-list": ["/&[\\w-]/"],
 		"selector-max-compound-selectors": 5,
 		"selector-max-id": 2,
-		"selector-class-pattern": null,
-		"selector-no-qualifying-type": [true, {"ignore": ["attribute", "class", "id"]}]
+		"selector-nested-pattern": ["&", {"splitList": true}],
+		"selector-no-qualifying-type": [true, {"ignore": ["attribute", "class", "id"]}],
+		"selector-pseudo-element-colon-notation": "double"
 	},
-	"ignoreFiles": ["**/*.css", "**/*.js", "**/*.ts", "**/*.tsx"]
+	"ignoreFiles": ["**/*.js", "**/*.ts", "**/*.tsx", "**/*.md"]
 }

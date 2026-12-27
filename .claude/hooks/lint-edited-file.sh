@@ -47,7 +47,7 @@ case "$file" in
 		oxlint_status=$?
 		out=$(printf '%s\n%s' "$out" "$oxlint_out")
 		(( eslint_status == 0 && oxlint_status == 0 )) ;;
-	*.scss)
+	*.css)
 		npx stylelint --fix "$file" >/dev/null 2>&1
 		out=$(npx stylelint "$file" 2>&1) ;;
 	*) exit 0 ;;
