@@ -64,6 +64,9 @@ const appSlice = createSlice({
 				totalsPending: true,
 			};
 		},
+		clearTotalsPending(state) {
+			state.totalsPending = false;
+		},
 		setCheckoutData(
 			state,
 			action: PayloadAction<
@@ -179,6 +182,7 @@ export const {
 	setBasicProps,
 	showCheckout,
 	showContactStepWithPendingTotals,
+	clearTotalsPending,
 	setCheckoutData,
 	addFilledStep,
 	setOrdersCustomer,

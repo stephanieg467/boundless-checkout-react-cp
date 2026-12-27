@@ -1,5 +1,6 @@
 import {AppThunk} from "../store";
 import {
+	clearTotalsPending,
 	setCheckoutData,
 	setCheckoutInited,
 	setGlobalError,
@@ -448,7 +449,14 @@ const completeCheckoutInitialization = (
 export const initCheckoutByCart =
 	(config: {onCheckoutInited?: TOnCheckoutInited; signal?: AbortSignal}): AppThunk =>
 		async (dispatch, getState) => {
-			const {cartId, order: stateOrder, stepper: stateStepper} = getState().app;
+			const {
+				cartId,
+				order: stateOrder,
+				stepper: stateStepper,
+				stepWarning: pendingStepWarning,
+				totalsPending: isRestart,
+			} = getState().app;
+
 			const {onCheckoutInited, signal} = config;
 
 			dispatch(setGlobalError(null));
@@ -466,11 +474,14 @@ export const initCheckoutByCart =
 				const checkoutData = getCheckoutData();
 				const savedOrder = checkoutData?.order;
 
-				const {stepper, stepWarning} = normalizeStepper(
+				const {stepper, stepWarning: newStepWarning} = normalizeStepper(
 					savedOrder,
 					stateStepper,
 					buildCheckoutSteps(items),
 				);
+
+				// The interrupted run already moved the shopper to the contact step, so this run cannot tell they were sent back.
+				const stepWarning = isRestart ? pendingStepWarning : newStepWarning;
 
 				if (stepper.currentStep === TCheckoutStep.contactInfo && !savedOrder?.tax_amount) {
 					dispatch(showContactStepWithPendingTotals({items, stepper, stepWarning, savedOrder}));
@@ -485,7 +496,12 @@ export const initCheckoutByCart =
 					stepWarning,
 				});
 
-				if (signal?.aborted) return;
+				if (signal?.aborted) {
+					// No later run has replaced this stepper, so the shopper left and their next visit is not a restart.
+					if (getState().app.stepper === stepper) dispatch(clearTotalsPending());
+
+					return;
+				}
 
 				completeCheckoutInitialization(dispatch, data, onCheckoutInited);
 			} catch (error) {

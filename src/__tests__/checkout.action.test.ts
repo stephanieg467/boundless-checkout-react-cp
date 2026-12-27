@@ -307,6 +307,52 @@ describe("initCheckoutByCart", () => {
 		expect(appState.stepWarning).toEqual(getCheckoutStepWarning(TCheckoutStep.contactInfo));
 	});
 
+	it("keeps the contact warning when checkout restarts before tax arrives", async () => {
+		const {promise: tax, resolve: sendTax} = Promise.withResolvers<string>();
+		const firstRun = new AbortController();
+		const onCheckoutInited = vi.fn();
+		const contactWarning = getCheckoutStepWarning(TCheckoutStep.contactInfo);
+		stubCheckoutApi({"/api/covaTaxes": async () => Response.json(await tax)});
+		setLocalStorageCheckoutData({
+			order: makeOrder({customer: undefined, services: [], tax_amount: null}),
+			total: undefined,
+		});
+		const store = makeStore(TCheckoutStep.paymentMethod);
+
+		const interrupted = store.dispatch(initCheckoutByCart({signal: firstRun.signal}));
+		firstRun.abort();
+		const restarted = store.dispatch(initCheckoutByCart({onCheckoutInited}));
+
+		expect(store.getState().app.stepWarning).toEqual(contactWarning);
+
+		sendTax("1.23");
+		await Promise.all([interrupted, restarted]);
+
+		expect(store.getState().app.stepWarning).toEqual(contactWarning);
+		expect(onCheckoutInited).toHaveBeenCalledWith(expect.objectContaining({stepWarning: contactWarning}));
+	});
+
+	it("does not repeat the contact warning on a new visit after the shopper left before tax arrived", async () => {
+		const {promise: tax, resolve: sendTax} = Promise.withResolvers<string>();
+		const firstVisit = new AbortController();
+		stubCheckoutApi({"/api/covaTaxes": async () => Response.json(await tax)});
+		setLocalStorageCheckoutData({
+			order: makeOrder({customer: undefined, services: [], tax_amount: null}),
+			total: undefined,
+		});
+		const store = makeStore(TCheckoutStep.paymentMethod);
+
+		const abandoned = store.dispatch(initCheckoutByCart({signal: firstVisit.signal}));
+		firstVisit.abort();
+		sendTax("1.23");
+		await abandoned;
+
+		const appState = await dispatchInitCheckout(store);
+
+		expect(appState.stepper?.currentStep).toBe(TCheckoutStep.contactInfo);
+		expect(appState.stepWarning).toBeNull();
+	});
+
 	it("normalizes a current step ahead of incomplete shipping back to shippingAddress and sets the shipping warning", async () => {
 		setLocalStorageCheckoutData({
 			order: makeOrder({customer: completeCustomer(), services: []}),
