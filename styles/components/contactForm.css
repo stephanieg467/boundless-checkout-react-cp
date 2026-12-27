@@ -8,8 +8,8 @@
 	&.one-field {
 		max-width: 450px;
 	}
+}
 
-	&__has-account {
-		color: #737373;
-	}
+.bdl-contact-form__has-account {
+	color: #737373;
 }

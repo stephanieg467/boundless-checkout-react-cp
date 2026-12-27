@@ -1,0 +1,9 @@
+#nprogress {
+	& .bar {
+		z-index: 3100 !important;
+	}
+
+	& .spinner {
+		z-index: 3100 !important;
+	}
+}

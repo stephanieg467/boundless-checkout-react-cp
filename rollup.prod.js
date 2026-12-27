@@ -1,4 +1,3 @@
-import scss from 'rollup-plugin-scss';
 import typescript from '@rollup/plugin-typescript';
 import css from 'rollup-plugin-import-css';
 import packageJson from './package.json';
@@ -27,8 +26,7 @@ export default {
 			exclude: 'node_modules/**',
 			extensions: ['.js', '.jsx', '.ts', '.tsx']
 		}),
-		scss({fileName: 'index.css'}),
-		css(),
+		css({output: 'index.css'}),
 		terser()
 	],
 	output: [

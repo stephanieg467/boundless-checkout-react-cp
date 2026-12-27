@@ -1,6 +1,6 @@
 import React, {ReactNode, useEffect, useMemo, useState} from "react";
 import {createPortal} from "react-dom";
-import "../styles/styles.scss";
+import "./styles";
 import {initI18n} from "./i18n/funcs";
 import StepRenderer from "./StepRenderer";
 import {Provider} from "react-redux";

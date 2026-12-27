@@ -1,0 +1,13 @@
+.bdl-shipping-form {
+	margin: 0 auto;
+	max-width: 600px;
+}
+
+.bdl-shipping-form__address-form {
+	background: #f8f9fa;
+	padding: 15px;
+}
+
+.bdl-shipping-form__shipping-item {
+	margin-bottom: 8px;
+}
