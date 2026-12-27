@@ -15,14 +15,13 @@ case "$file" in /*) ;; *) file="${cwd:-$project_dir}/$file" ;; esac
 file=$(realpath -- "$file") || exit 1
 case "$file" in "$project_dir"/*) ;; *) exit 0 ;; esac
 
-# Line numbers added since HEAD; every line counts as added in an untracked file.
+# Only lines missing from every baseline are new; direct edit hooks default to HEAD.
 added_lines() {
-	if git ls-files --error-unmatch -- "$1" >/dev/null 2>&1; then
-		git diff -U0 HEAD -- "$1" | sed -nE 's/^@@ -[0-9,]+ \+([0-9]+)(,([0-9]+))? @@.*/\1 \3/p' \
-			| while read -r start count; do seq "$start" $((start + ${count:-1} - 1)); done
-	else
-		seq 1 "$(awk 'END {print NR}' "$1")"
-	fi
+	local base bases=${LINT_BASES:-HEAD}
+	for base in $bases; do
+		git show "$base:./${1#"$project_dir/"}" 2>/dev/null \
+			| diff --unchanged-line-format= --old-line-format= --new-line-format=$'%dn\n' - "$1"
+	done | sort | uniq -c | awk -v bases="$(wc -w <<< "$bases")" '$1 == bases { print $2 }'
 }
 
 # Blocks on ESLint errors, and on `any` only in added lines so existing ones don't block unrelated edits.
@@ -47,7 +46,7 @@ case "$file" in
 		oxlint_status=$?
 		out=$(printf '%s\n%s' "$out" "$oxlint_out")
 		(( eslint_status == 0 && oxlint_status == 0 )) ;;
-	*.scss)
+	*.css)
 		npx stylelint --fix "$file" >/dev/null 2>&1
 		out=$(npx stylelint "$file" 2>&1) ;;
 	*) exit 0 ;;

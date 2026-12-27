@@ -1,0 +1,174 @@
+.bdl-cart {
+	background: #f5f5f5;
+	border-bottom: 1px solid #ddd;
+	border-left: 0;
+	border-top: 1px solid #ddd;
+	margin-bottom: 20px;
+	margin-left: -15px;
+	margin-right: -15px;
+	min-height: 43px;
+	padding: 0 15px;
+
+	@media (min-width: 600px) {
+		background: unset;
+		border: 0;
+		border-left: 1px solid #f2f2f2;
+		margin-left: 0;
+		margin-right: 0;
+		min-height: unset;
+		padding: 0 0 0 15px;
+	}
+}
+
+.bdl-cart__short {
+	align-items: center;
+	display: flex;
+	justify-content: space-between;
+
+	@media (min-width: 600px) {
+		display: none;
+	}
+}
+
+.bdl-cart__full {
+	display: none;
+	margin-bottom: 25px;
+
+	@media (min-width: 600px) {
+		display: block;
+	}
+
+	&.open {
+		display: block;
+	}
+}
+
+.bdl-cart__total {
+	font-size: 18px;
+	font-weight: 500;
+	line-height: 1.1;
+	margin: 10px 0;
+}
+
+.bdl-cart__show-summary {
+	align-items: center;
+	color: var(--bdl-link-color);
+	display: flex;
+	font-size: 0.9rem;
+	text-decoration: none;
+
+	&:hover {
+		text-decoration: underline;
+	}
+}
+
+.bdl-cart__discount {
+	margin-bottom: 25px;
+	margin-top: 10px;
+}
+
+.bdl-cart__footer {
+	display: none;
+	margin-bottom: 25px;
+
+	@media (min-width: 600px) {
+		display: block;
+	}
+
+	&.open {
+		display: block;
+	}
+}
+
+.bdl-cart__footer-row {
+	text-align: right;
+}
+
+.bdl-cart__footer-row_total {
+	font-size: 16px;
+	font-weight: 500;
+	margin: 20px 0 10px;
+	text-align: right;
+}
+
+.bdl-cart__footer-title {
+	font-size: 14px;
+	font-weight: 500;
+	margin: 0 0 16px;
+}
+
+.bdl-cart__footer-value {
+	font-weight: normal;
+	white-space: nowrap;
+}
+
+.bdl-cart-item {
+	display: flex;
+	margin: 0 0 20px;
+	padding: 5px;
+
+	&:last-child {
+		margin-bottom: 0;
+	}
+
+	&:nth-child(even) {
+		background: #f9f9f9;
+	}
+}
+
+.bdl-cart-item__list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.bdl-cart-item__img {
+	flex-shrink: 0;
+	margin-right: 10px;
+
+	& img {
+		display: block;
+		height: auto;
+		width: 40px;
+
+		@media (min-width: 600px) {
+			width: 60px;
+		}
+	}
+
+	&.no-image {
+		background-size: 25px;
+		height: 40px;
+		width: 40px;
+
+		@media (min-width: 600px) {
+			background-size: 40px;
+			height: 60px;
+			width: 60px;
+		}
+	}
+}
+
+.bdl-cart-item__desc {
+	flex-basis: 100%;
+	font-size: 12px;
+}
+
+.bdl-cart-item__title {
+	font-size: 12px;
+	font-weight: 400;
+	margin: 0 0 10px;
+}
+
+.bdl-cart-item__drop-ship-note {
+	color: #a91e2c;
+}
+
+.bdl-cart-item__price {
+	color: #777;
+	text-align: end;
+}
+
+.bdl-cart-item__total {
+	text-align: end;
+}

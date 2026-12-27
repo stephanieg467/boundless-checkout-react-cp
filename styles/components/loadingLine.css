@@ -1,0 +1,16 @@
+.bdl-loading-line {
+	left: 0;
+	position: fixed;
+	right: 0;
+	top: 0;
+}
+
+.bdl-loading-line__linear_finished {
+	opacity: 0;
+}
+
+.bdl-loading-line__circular {
+	position: absolute;
+	right: 10px;
+	top: 10px;
+}

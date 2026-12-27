@@ -1,0 +1,21 @@
+.bdl-checkout-layout {
+	display: flex;
+	flex-direction: column;
+	justify-content: flex-start;
+	min-height: 100vh;
+}
+
+.bdl-checkout-layout__main {
+	flex-grow: 1;
+}
+
+.bdl-checkout-layout__main-v-center {
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+}
+
+.bdl-checkout-layout__container {
+	margin-bottom: 2rem;
+	margin-top: 2rem;
+}

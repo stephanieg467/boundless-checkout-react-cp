@@ -12,7 +12,7 @@ pass() { echo "$tree" > "$state"; exit 0; }
 export NO_COLOR=1 FORCE_COLOR=0
 
 changed=$( { git diff --name-only "$(git merge-base origin/master HEAD)"; git ls-files --others --exclude-standard; } \
-	| sort -u | grep -E '\.(ts|tsx|mts|cts|js|scss)$' | while read -r f; do [ -f "$f" ] && echo "$f"; done)
+	| sort -u | grep -E '\.(ts|tsx|mts|cts|js|css)$' | while read -r f; do [ -f "$f" ] && echo "$f"; done)
 [ -z "$changed" ] && pass
 
 fail() {
@@ -29,13 +29,13 @@ $message" \
 }
 
 ts=$(echo "$changed" | grep -E '^src/.*\.(ts|tsx|js)$')
-scss=$(echo "$changed" | grep -E '^styles/.*\.scss$')
+css=$(echo "$changed" | grep -E '^styles/.*\.css$')
 
 if [ -n "$ts" ]; then
 	out=$(npx eslint --no-warn-ignored --quiet $ts 2>&1) || fail "ESLint failed:" "$out"
 fi
-if [ -n "$scss" ]; then
-	out=$(npx stylelint $scss 2>&1) || fail "Stylelint failed:" "$out"
+if [ -n "$css" ]; then
+	out=$(npx stylelint $css 2>&1) || fail "Stylelint failed:" "$out"
 fi
 
 out=$(npm run -s verify 2>&1) || fail "Type check failed (npm run verify):" "$out"

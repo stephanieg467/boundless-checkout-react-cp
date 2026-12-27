@@ -1,5 +1,5 @@
 {
-  "ignoreDependencies": ["@emotion/react", "@emotion/styled", "@oxlint/plugins"],
+  "ignoreDependencies": ["@emotion/react", "@emotion/styled", "@oxlint/plugins", "@stylistic/stylelint-plugin"],
   "ignorePatterns": ["tools/oxlint/anti-slop/**"],
   "audit": {
     "gate": "new-only"

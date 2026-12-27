@@ -1,9 +1,9 @@
-.bdl-payment-form {
+.bdl-shipping-form {
 	margin: 0 auto;
 	max-width: 600px;
 }
 
-.bdl-billing-address {
+.bdl-shipping-form__address-form {
 	background: #f8f9fa;
 	padding: 15px;
 }
