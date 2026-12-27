@@ -126,7 +126,8 @@ describe("ContactInformationForm - tax still loading", () => {
 		setCart({id: "cart-1", items: [cartItemWith()], total: {qty: 1, total: "10.00"}});
 		renderCheckout(<StepRenderer />, {app: {isInited: false, cartId: "cart-1"}});
 
-		await user.type(await screen.findByRole("textbox", {name: "First name"}), "Jane");
+		await user.clear(await screen.findByRole("textbox", {name: "First name"}));
+		await user.paste("Jane");
 		sendTax(Response.json("1.00"));
 
 		await waitFor(() => expect(screen.getByRole("button", {name: "Continue to shipping"})).toBeEnabled());
