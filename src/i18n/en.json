@@ -74,7 +74,8 @@
 			"shipping": "Shipping:",
 			"delivery": "Delivery:",
 			"tip": "Tip:",
-			"total": "Total:"
+			"total": "Total:",
+			"calculating": "Calculating…"
 		},
 		"items": {
 			"cartEmpty": "Your cart is empty"

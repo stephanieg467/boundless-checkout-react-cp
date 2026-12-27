@@ -97,7 +97,7 @@ const validateContactForm = (values: IContactInformationFormValues) => {
 };
 
 function ContactFormView() {
-	const {order, stepper} = useAppSelector((state) => state.app);
+	const {order, stepper, totalsPending} = useAppSelector((state) => state.app);
 	const {t} = useTranslation();
 
 	useEffect(() => {
@@ -110,7 +110,7 @@ function ContactFormView() {
 
 	return (
 		<Formik<IContactInformationFormValues>
-			initialValues={getInitialValues(order!)}
+			initialValues={getInitialValues(order)}
 			validate={validateContactForm}
 			onSubmit={onSubmit}
 			validateOnChange={false}
@@ -229,7 +229,7 @@ function ContactFormView() {
 						<Grid size={{xs: 12}} sx={{textAlign: "right"}}>
 							<NextStepBtn
 								stepper={stepper!}
-								isSubmitting={formikProps.isSubmitting}
+								disabled={formikProps.isSubmitting || totalsPending}
 							/>
 						</Grid>
 					</Grid>
@@ -241,10 +241,10 @@ function ContactFormView() {
 
 const NextStepBtn = ({
 	stepper,
-	isSubmitting,
+	disabled,
 }: {
 	stepper: ICheckoutStepper;
-	isSubmitting: boolean;
+	disabled: boolean;
 }) => {
 	const {t} = useTranslation();
 
@@ -254,7 +254,7 @@ const NextStepBtn = ({
 				variant="contained"
 				type={"submit"}
 				size="large"
-				disabled={isSubmitting}
+				disabled={disabled}
 				startIcon={<LocalShippingIcon />}
 				color="success"
 			>
@@ -268,7 +268,7 @@ const NextStepBtn = ({
 			variant="contained"
 			type={"submit"}
 			size="large"
-			disabled={isSubmitting}
+			disabled={disabled}
 			startIcon={<PaymentIcon />}
 			color="success"
 		>
@@ -371,9 +371,9 @@ const getFieldsList = () => {
 };
 
 const getInitialValues = (
-	order: IOrderWithCustmAttr,
+	order: IOrderWithCustmAttr | undefined,
 ): IContactInformationFormValues => {
-	const customer = order.customer;
+	const customer = order?.customer;
 
 	// Ensure a default empty string for email and phone if customer or their properties are null/undefined
 	// Also, handle dob correctly if it might not exist on customer.

@@ -29,6 +29,7 @@ export const createCheckoutStore = (app: Partial<IAppState> = {}) => configureSt
 	preloadedState: {
 		app: {
 			isInited: true,
+			totalsPending: false,
 			show: true,
 			globalError: null,
 			stepWarning: null,

@@ -5,9 +5,9 @@ import {useAppSelector} from "../hooks/redux";
 import Loading from "../components/Loading";
 
 export default function ContactInfoPage() {
-	const isInited = useAppSelector((state) => state.app.isInited);
+	const canShowForm = useAppSelector((state) => state.app.isInited || state.app.totalsPending);
 
-	if (!isInited) {
+	if (!canShowForm) {
 		return <Loading />;
 	}
 

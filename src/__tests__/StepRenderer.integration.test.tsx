@@ -1,8 +1,8 @@
-import {cleanup, screen} from "@testing-library/react";
+import {cleanup, screen, waitFor} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {afterEach, beforeAll, beforeEach, expect, it, vi} from "vitest";
 import StepRenderer from "../StepRenderer";
-import {setLocalStorageCheckoutData} from "../hooks/checkoutData";
+import {getCheckoutData, setLocalStorageCheckoutData} from "../hooks/checkoutData";
 import {setCart} from "../hooks/getCartOrRetrieve";
 import {loadPayHQ} from "../pages/paymentPage/PayHQ/loadPayHQ";
 import {TCheckoutStep} from "../types/common";
@@ -95,4 +95,42 @@ it("keeps the restored shipping warning, coupon query and hash through redirects
 
 	await screen.findByRole("heading", {name: "Payment details"});
 	expect(currentUrl()).toBe("/checkout/payment?coupon=save#summary");
+});
+
+it("shows the contact form without letting the shopper continue while tax is still loading", async () => {
+	const {promise: taxReply} = Promise.withResolvers<Response>();
+	stubCheckoutApi({"/api/covaTaxes": () => taxReply});
+
+	renderCheckout(<StepRenderer />, {app: {isInited: false, cartId: "cart-1"}});
+
+	expect(await screen.findByRole("heading", {name: "Contact information"})).toBeInTheDocument();
+	expect(screen.getByRole("heading", {name: /^Subtotal:\s*\$10\.00$/})).toBeInTheDocument();
+	expect(screen.getByRole("heading", {name: /^Tax:\s*Calculating…$/})).toBeInTheDocument();
+	expect(screen.getByRole("heading", {name: /^Total:\s*Calculating…$/})).toBeInTheDocument();
+	expect(screen.getByRole("button", {name: "Continue to shipping"})).toBeDisabled();
+	expect(screen.getByRole("button", {name: /Delivery method/})).toBeDisabled();
+});
+
+it("ignores tax that arrives after the shopper has left checkout", async () => {
+	const {promise: taxReply, resolve: sendTax} = Promise.withResolvers<Response>();
+	const onCheckoutInited = vi.fn();
+	stubCheckoutApi({"/api/covaTaxes": () => taxReply});
+
+	const {store, unmount} = renderCheckout(<StepRenderer />, {
+		app: {isInited: false, cartId: "cart-1"},
+		config: {onCheckoutInited},
+	});
+
+	await screen.findByRole("heading", {name: "Contact information"});
+	unmount();
+
+	const lateTax = Response.json("1.00");
+	sendTax(lateTax);
+	await waitFor(() => expect(lateTax.bodyUsed).toBe(true));
+	// Lets checkout finish handling the reply it has just read.
+	await new Promise((resolve) => setTimeout(resolve));
+
+	expect(getCheckoutData()).toBeNull();
+	expect(onCheckoutInited).not.toHaveBeenCalled();
+	expect(store.getState().app.isInited).toBe(false);
 });

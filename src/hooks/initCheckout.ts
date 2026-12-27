@@ -11,11 +11,16 @@ export default function useInitCheckoutByCart() {
 	const {onCheckoutInited} = useCheckoutConfig();
 
 	useEffect(() => {
-		if (cartId) {
-			dispatch(initCheckoutByCart({onCheckoutInited}));
-		} else {
+		if (!cartId) {
 			dispatch(setGlobalError("Cart ID is not passed to the Checkout component."));
+
+			return;
 		}
+
+		const controller = new AbortController();
+		dispatch(initCheckoutByCart({onCheckoutInited, signal: controller.signal}));
+
+		return () => controller.abort();
 	}, [cartId, dispatch, onCheckoutInited]);
 
 	return {

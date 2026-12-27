@@ -15,7 +15,7 @@ import {useTranslation} from "react-i18next";
 import {TCheckoutStep} from "../types/common";
 
 export default function CheckoutProgress() {
-	const {stepper, items, order} = useAppSelector((state) => state.app);
+	const {stepper, items, order, totalsPending} = useAppSelector((state) => state.app);
 	const dispatch = useAppDispatch();
 	const {t} = useTranslation();
 	const hasDropShipItems = ordersDropShippingItems(items ?? []).length > 0;
@@ -61,7 +61,11 @@ export default function CheckoutProgress() {
 			<Stepper activeStep={currentStepIndex} alternativeLabel nonLinear>
 				{stepper.steps.map((step) => (
 					<Step key={step}>
-						<StepButton color="inherit" onClick={() => handleStepChange(step)}>
+						<StepButton
+							color="inherit"
+							disabled={totalsPending}
+							onClick={() => handleStepChange(step)}
+						>
 							{checkoutStepTitles[step]}
 						</StepButton>
 					</Step>

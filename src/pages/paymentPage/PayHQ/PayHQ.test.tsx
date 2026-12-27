@@ -104,6 +104,7 @@ function renderPayHQ(ui: React.ReactElement) {
 			app: {
 				show: true,
 				isInited: true,
+				totalsPending: false,
 				globalError: null,
 				stepWarning: null,
 				order,

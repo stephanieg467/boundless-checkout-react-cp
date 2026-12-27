@@ -1,11 +1,15 @@
 import {screen, waitFor} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import dayjs from "dayjs";
+import {vi} from "vitest";
 import ContactInformationForm from "../components/ContactInformationForm";
+import StepRenderer from "../StepRenderer";
 import {getCheckoutData, setLocalStorageCheckoutData} from "../hooks/checkoutData";
+import {setCart} from "../hooks/getCartOrRetrieve";
 import {TCheckoutStep} from "../types/common";
 import type {ICustomCustomer} from "../types/Order";
 import {
+	cartItemWith,
 	completeCustomer,
 	completeShippingAddress,
 	orderWith,
@@ -13,7 +17,7 @@ import {
 	stepperWith,
 	totalWith,
 } from "./checkoutPageTestUtils";
-import {renderCheckout} from "./checkoutTestHarness";
+import {renderCheckout, stubCheckoutApi} from "./checkoutTestHarness";
 
 const setup = (customer: Partial<ICustomCustomer>) => {
 	const order = orderWith({
@@ -103,5 +107,29 @@ describe("ContactInformationForm - progress invalidation on save", () => {
 		expect(await screen.findByText("You must be at least 19 years old")).toBeInTheDocument();
 		expect(store.getState()).toBe(initialState);
 		expect(getCheckoutData()).toEqual(savedCheckoutData);
+	});
+});
+
+describe("ContactInformationForm - tax still loading", () => {
+	const originalUrl = window.location.href;
+
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		localStorage.clear();
+		window.history.replaceState(null, "", originalUrl);
+	});
+
+	it("keeps what the shopper typed when tax arrives, and lets them continue", async () => {
+		const user = userEvent.setup();
+		const {promise: taxReply, resolve: sendTax} = Promise.withResolvers<Response>();
+		stubCheckoutApi({"/api/covaTaxes": () => taxReply});
+		setCart({id: "cart-1", items: [cartItemWith()], total: {qty: 1, total: "10.00"}});
+		renderCheckout(<StepRenderer />, {app: {isInited: false, cartId: "cart-1"}});
+
+		await user.type(await screen.findByRole("textbox", {name: "First name"}), "Jane");
+		sendTax(Response.json("1.00"));
+
+		await waitFor(() => expect(screen.getByRole("button", {name: "Continue to shipping"})).toBeEnabled());
+		expect(screen.getByRole("textbox", {name: "First name"})).toHaveValue("Jane");
 	});
 });
