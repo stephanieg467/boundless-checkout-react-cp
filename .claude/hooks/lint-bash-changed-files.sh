@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Run with "pre" before a Bash command and "post" after it; lints each code file the command changed via lint-edited-file.sh.
 cd -- "${CLAUDE_PROJECT_DIR:-$(dirname -- "${BASH_SOURCE[0]}")/../..}" || exit 1
-snapshot=.claude/.bash-lint-snapshot
+# One snapshot per tool call, since calls can overlap; hashed because pi-hooks sends a file path as session_id.
+call=$({ pwd -P; jq -r '.session_id, .tool_use_id'; } 2>/dev/null | sha1sum | cut -c-40)
+snapshot=${TMPDIR:-/tmp}/bash-lint-snapshot-$call
 # Compares with HEAD to catch staged edits without linting every file a branch switch changes.
 hashes() {
 	local patterns=('*.ts' '*.tsx' 'src/*.js' '*.css')
@@ -22,6 +24,7 @@ while IFS= read -r file; do
 	reason=$(jq -r '.reason // empty' <<< "$result" 2>/dev/null)
 	[ -n "$reason" ] && reasons+="$file:"$'\n'"$reason"$'\n'
 done < <(comm -13 "$snapshot" <(hashes) | cut -c43-)
+rm -f -- "$snapshot"
 
 [ -z "$reasons" ] && exit 0
 jq -n --arg reason "$reasons" '{decision: "block", reason: $reason}'
