@@ -2,7 +2,8 @@
   "ignoreDependencies": ["@emotion/react", "@emotion/styled", "@oxlint/plugins", "@stylistic/stylelint-plugin"],
   "ignorePatterns": ["tools/oxlint/anti-slop/**"],
   "audit": {
-    "gate": "new-only"
+    "gate": "new-only",
+    "gateTestFiles": true
   },
   "health": {
     "maxCyclomatic": 40,
@@ -10,13 +11,22 @@
     "maxCrap": 50,
     "maxUnitSize": 200
   },
-  "duplicates": {
+  "duplication": {
     "threshold": 5,
-    "ignore": [
-      "src/**/__tests__/**",
-      "src/**/*.test.{ts,tsx,js,jsx}",
-      "src/**/*.spec.{ts,tsx,js,jsx}"
-    ]
+    "ignoreSymlinks": false,
+    "tests": {
+      "ignore": false
+    },
+    "ignore": ["**/*.test.*", "**/*.spec.*", "**/__tests__/**", "**/__mocks__/**"]
+  },
+  "rules": {
+    "duplicate-export": "error",
+    "high-cognitive-complexity": "error",
+    "high-crap-score": "error",
+    "high-cyclomatic-complexity": "error",
+    "unresolved-import": "error",
+    "unused-class-member": "error",
+    "unused-enum-member": "error"
   },
   "overrides": [
     {
@@ -28,8 +38,8 @@
         "src/setupTests.ts"
       ],
       "rules": {
-        "unused-files": "off",
-        "unused-exports": "off"
+        "unused-file": "off",
+        "unused-export": "off"
       }
     }
   ]

@@ -73,11 +73,11 @@ describe("ContactInformationForm - progress invalidation on save", () => {
 		});
 
 		const saved = getCheckoutData();
-		expect(saved?.order?.customer?.dob).toBe("1990-01-01");
-		expect(saved?.order?.customer?.addresses).toEqual([]);
-		expect(saved?.order?.services).toEqual([]);
-		expect(saved?.order).not.toHaveProperty("tip");
-		expect(saved?.order?.custom_attrs).toEqual({});
+		expect(saved).toHaveProperty("order.customer.dob", "1990-01-01");
+		expect(saved).toHaveProperty("order.customer.addresses", []);
+		expect(saved).toHaveProperty("order.services", []);
+		expect(saved).not.toHaveProperty("order.tip");
+		expect(saved).toHaveProperty("order.custom_attrs", {});
 
 		const {order, total, stepper} = store.getState().app;
 		expect(order).toEqual(saved?.order);

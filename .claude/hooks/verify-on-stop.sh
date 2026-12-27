@@ -41,7 +41,7 @@ fi
 out=$(npm run -s verify 2>&1) || fail "Type check failed (npm run verify):" "$out"
 
 out=$(npm run -s fallow:audit:ci 2>/dev/null) || fail "Fallow audit found introduced issues:" \
-	"$(echo "$out" | jq -c '.. | objects | select(.introduced == true) | del(.actions)' 2>/dev/null || echo "$out")"
+	"$(echo "$out" | jq -ec '.. | objects | select(.rule? and (.details.introduced? == true or .introduced? == true)) | del(.actions)' 2>/dev/null || echo "$out")"
 
 if [ -n "$ts" ]; then
 	out=$(npx --no-install vitest related --run $ts 2>&1) || fail "Vitest failed for tests related to changed files:" "$out"

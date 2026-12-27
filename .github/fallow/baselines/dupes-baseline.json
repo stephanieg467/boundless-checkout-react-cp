@@ -1,6 +1,39 @@
 {
-  "kind": "dupes",
-  "clone_groups": [],
-  "clone_fingerprints": [],
-  "normalized_clone_fingerprints": []
+  "version": 4,
+  "duplication": {
+    "settings": {
+      "mode": "exact",
+      "production": false,
+      "type_aware": false,
+      "thresholds": {
+        "min_tokens": 50,
+        "min_lines": 5,
+        "min_occurrences": 2,
+        "threshold": 5.0,
+        "tests": {
+          "ignore": false
+        },
+        "normalization": {
+          "ignore_identifiers": false,
+          "locals_only": false,
+          "ignore_string_values": false,
+          "ignore_numeric_values": false,
+          "consistent_identifiers": false
+        },
+        "ignore_imports": true,
+        "cross_language": false,
+        "skip_local": false,
+        "ignore_symlinks": false,
+        "ignore_defaults": true,
+        "ignore": [
+          "**/*.test.*",
+          "**/*.spec.*",
+          "**/__tests__/**",
+          "**/__mocks__/**"
+        ],
+        "ignored_clones": []
+      }
+    },
+    "normalized_clone_fingerprints": []
+  }
 }

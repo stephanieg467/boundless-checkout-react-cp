@@ -49,13 +49,16 @@ Tests run with Vitest and jsdom (Node.js 22.12+ or 24+).
 - `npx vitest` — run tests in watch mode.
 
 ## Fallow commands
+PR checks fail on any finding the PR introduces, including warnings and complexity in test files.
+
 fallow                       # Full codebase analysis: cleanup + duplication + health
 fallow audit                 # Audit changed files (verdict: pass/warn/fail)
 fallow health                # Complexity + refactor targets
 fallow health --css          # + structural CSS analytics (specificity, !important, nesting)
-fallow dupes                 # Repeated logic
+fallow duplication           # Repeated logic
 fallow dead-code             # Cleanup candidates
-fallow security              # Security candidates, hardcoded-secret needs explicit category include
+fallow architecture          # Import cycles and boundary violations
+fallow security --candidates # Security candidates, including matches without traced sources
 fallow security survivors    # Render verifier-filtered survivor candidates
 fallow security blind-spots  # Group unresolved security callees
 fallow explain unused-export # Explain a rule without analyzing
