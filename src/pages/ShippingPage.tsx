@@ -95,7 +95,7 @@ export default function ShippingPage() {
 	}, []); //eslint-disable-line
 
 	useEffect(() => {
-		// The payment step tries a failed download again and tells the shopper about it.
+		// If this download fails, the payment step tells the shopper.
 		loadPayHQ().catch(() => {});
 	}, []);
 
