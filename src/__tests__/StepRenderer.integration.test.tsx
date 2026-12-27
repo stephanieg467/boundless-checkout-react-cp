@@ -1,4 +1,4 @@
-import {cleanup, screen, waitFor} from "@testing-library/react";
+import {act, cleanup, screen} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {afterEach, beforeAll, beforeEach, expect, it, vi} from "vitest";
 import StepRenderer from "../StepRenderer";
@@ -124,12 +124,10 @@ it("ignores tax that arrives after the shopper has left checkout", async () => {
 	await screen.findByRole("heading", {name: "Contact information"});
 	unmount();
 
-	const lateTax = Response.json("1.00");
-	sendTax(lateTax);
-	await waitFor(() => expect(lateTax.bodyUsed).toBe(true));
-	// Lets checkout finish handling the reply it has just read.
-	await new Promise((resolve) => setTimeout(resolve));
+	await act(async () => sendTax(Response.json("1.00")));
 
+	// Shows that checkout has handled the reply, so the checks below cannot pass too early.
+	expect(store.getState().app.totalsPending).toBe(false);
 	expect(getCheckoutData()).toBeNull();
 	expect(onCheckoutInited).not.toHaveBeenCalled();
 	expect(store.getState().app.isInited).toBe(false);
