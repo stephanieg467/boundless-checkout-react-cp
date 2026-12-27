@@ -55,7 +55,7 @@ it("moves a restored session's URL to its current step on load, keeping the coup
 		},
 	});
 
-	await screen.findByRole("heading", {name: "Payment details"});
+	await screen.findByRole("heading", {name: "Payment method"});
 	expect(currentUrl()).toBe("/checkout/payment?coupon=save#summary");
 });
 
