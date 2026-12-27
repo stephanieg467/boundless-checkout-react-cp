@@ -1,27 +1,51 @@
 {
-  "kind": "health",
-  "finding_counts": {
-    "src/lib/deliveryTimes.ts": {
-      "crap_high": {
-        "count": 1
+  "version": 4,
+  "health": {
+    "settings": {
+      "mode": "identity",
+      "production": false,
+      "type_aware": false,
+      "thresholds": {
+        "max_cyclomatic": 40,
+        "max_cognitive": 40,
+        "max_crap": 50.0,
+        "max_file_lines": 0,
+        "max_unit_size": 200,
+        "cyclomatic_policy": "standard",
+        "threshold_overrides": [],
+        "ignore": [],
+        "crap_coverage": "estimate",
+        "inline_threshold_overrides": true
       }
     },
-    "src/pages/paymentPage/PayHQ/PayHQ.tsx": {
-      "complexity_critical": {
-        "count": 1
+    "identity_finding_counts": {
+      "src/lib/deliveryTimes.ts\u0000getNextTwoBusinessDaysFormatted": {
+        "crap_high": {
+          "count": 1
+        }
       }
-    }
-  },
-  "runtime_coverage_findings": [],
-  "target_keys": [
-    "src/lib/checkoutGuards.ts:high impact",
-    "src/lib/deliveryQuote.ts:high impact",
-    "src/pages/ShippingPage.tsx:hidden coupling",
-    "src/pages/PaymentPage.tsx:hidden coupling",
-    "src/components/ContactInformationForm.tsx:hidden coupling",
-    "src/__tests__/DeliveryDetailsPage.test.tsx:hidden coupling",
-    "src/__tests__/PaymentPage.test.tsx:hidden coupling",
-    "src/__tests__/ShippingPage.test.tsx:hidden coupling",
-    "src/pages/paymentPage/PayHQ/PayHQ.tsx:complexity"
-  ]
+    },
+    "anchors": {
+      "src/lib/deliveryTimes.ts\u0000getNextTwoBusinessDaysFormatted": {
+        "cyclomatic": 7,
+        "cognitive": 9,
+        "lines": 20,
+        "crap": 56.0,
+        "coverage": 0.0
+      }
+    },
+    "runtime_coverage_findings": [],
+    "target_keys": [
+      "src/lib/products.ts:high impact",
+      "src/lib/checkoutGuards.ts:high impact",
+      "src/pages/ShippingPage.tsx:hidden coupling",
+      "src/lib/shipping.ts:high impact",
+      "src/pages/PaymentPage.tsx:hidden coupling",
+      "src/lib/deliveryQuote.ts:high impact",
+      "src/components/ContactInformationForm.tsx:hidden coupling",
+      "src/__tests__/PaymentPage.test.tsx:hidden coupling",
+      "src/__tests__/ShippingPage.test.tsx:hidden coupling",
+      "src/__tests__/DeliveryDetailsPage.test.tsx:hidden coupling"
+    ]
+  }
 }
