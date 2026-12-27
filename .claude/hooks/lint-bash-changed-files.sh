@@ -2,8 +2,10 @@
 # Run with "pre" before a Bash command and "post" after it; lints each code file the command changed via lint-edited-file.sh.
 cd -- "${CLAUDE_PROJECT_DIR:-$(dirname -- "${BASH_SOURCE[0]}")/../..}" || exit 1
 snapshot=.claude/.bash-lint-snapshot
+# Compares with HEAD to catch staged edits without linting every file a branch switch changes.
 hashes() {
-	git ls-files -m -o --exclude-standard -z -- '*.ts' '*.tsx' 'src/*.js' '*.css' \
+	local patterns=('*.ts' '*.tsx' 'src/*.js' '*.css')
+	{ git diff --name-only -z HEAD -- "${patterns[@]}"; git ls-files -o --exclude-standard -z -- "${patterns[@]}"; } \
 		| xargs -0 -r sha1sum 2>/dev/null | sort
 }
 
