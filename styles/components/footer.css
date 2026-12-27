@@ -23,12 +23,8 @@
 	padding: 0;
 }
 
-.page-footer__logo {
-	margin-bottom: 25px;
-
-	& img {
-		max-width: stretch;
-	}
+.page-footer__logo img {
+	max-width: stretch;
 }
 
 .page-footer__icon-w-link {
@@ -85,23 +81,6 @@
 
 	& .social-icon {
 		color: var(--bdl-link-color);
-	}
-}
-
-.page-footer-menu__list-element {
-	display: inline-block;
-	margin: 0 10px;
-}
-
-.page-footer-menu__element {
-	&.is-link {
-		color: #fff;
-		text-decoration: none;
-
-		&:hover {
-			color: var(--bdl-link-color);
-			text-decoration: underline;
-		}
 	}
 }
 

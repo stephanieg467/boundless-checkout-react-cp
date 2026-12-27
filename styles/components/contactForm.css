@@ -1,15 +1,3 @@
 .bdl-contact-form {
 	margin: 0 auto;
-
-	&.two-fields {
-		max-width: 600px;
-	}
-
-	&.one-field {
-		max-width: 450px;
-	}
-}
-
-.bdl-contact-form__has-account {
-	color: #737373;
 }

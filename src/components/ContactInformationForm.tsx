@@ -17,7 +17,6 @@ import {
 	setTotal,
 } from "../redux/reducers/app";
 import Typography from "@mui/material/Typography";
-import clsx from "clsx";
 import {useTranslation} from "react-i18next";
 import {v4} from "uuid";
 import {
@@ -117,12 +116,7 @@ function ContactFormView() {
 			validateOnChange={false}
 		>
 			{(formikProps: FormikProps<IContactInformationFormValues>) => (
-				<Form
-					className={clsx("bdl-contact-form", {
-						"two-fields": fieldsList.length === 2,
-						"one-field": fieldsList.length === 1,
-					})}
-				>
+				<Form className="bdl-contact-form">
 					{Object.keys(formikProps.errors).length > 0 && (
 						<ExtraErrors
 							excludedFields={excludedFields}
@@ -160,6 +154,7 @@ function ContactFormView() {
 										)}
 										fullWidth
 										InputProps={{
+											// SAFETY: MUI passes PhoneInput the name and onChange props it needs.
 											inputComponent: PhoneInput as any,
 										}}
 									/>
@@ -339,16 +334,12 @@ const useSaveContactInfo = () => {
 };
 
 const getFieldsList = () => {
-	const fields: {type: string; required: boolean; show: boolean}[] = [
-		"email",
-		"phone",
-	]
-		.map((type) => ({
+	const fields: {type: string; required: boolean}[] = ["email", "phone"].map(
+		(type) => ({
 			type,
 			required: true,
-			show: true,
-		}))
-		.filter(({show}) => show);
+		}),
+	);
 
 	//required fields should be first:
 	fields.sort((a, b) => {
@@ -364,19 +355,16 @@ const getFieldsList = () => {
 	fields.push({
 		type: "first_name",
 		required: true,
-		show: true,
 	});
 
 	fields.push({
 		type: "last_name",
 		required: true,
-		show: true,
 	});
 
 	fields.push({
 		type: "dob",
 		required: true,
-		show: true,
 	});
 
 	return fields;
@@ -389,8 +377,7 @@ const getInitialValues = (
 
 	// Ensure a default empty string for email and phone if customer or their properties are null/undefined
 	// Also, handle dob correctly if it might not exist on customer.
-	const initialDob =
-		customer && "dob" in customer ? (customer as any).dob : null;
+	const initialDob = customer && "dob" in customer ? customer.dob : null;
 
 	return {
 		email: customer?.email || "",
