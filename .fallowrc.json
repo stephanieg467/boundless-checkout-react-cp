@@ -1,5 +1,5 @@
 {
-  "ignoreDependencies": ["@emotion/react", "@emotion/styled", "@oxlint/plugins", "@stylistic/stylelint-plugin"],
+  "ignoreDependencies": ["@oxlint/plugins"],
   "ignorePatterns": ["tools/oxlint/anti-slop/**"],
   "audit": {
     "gate": "new-only",
@@ -17,7 +17,7 @@
     "tests": {
       "ignore": false
     },
-    "ignore": ["**/*.test.*", "**/*.spec.*", "**/__tests__/**", "**/__mocks__/**"]
+    "ignore": ["**/*.test.*", "**/__tests__/**"]
   },
   "rules": {
     "duplicate-export": "error",
@@ -32,9 +32,7 @@
     {
       "files": [
         "src/**/__tests__/**",
-        "src/**/__mocks__/**",
         "src/**/*.test.{ts,tsx,js,jsx}",
-        "src/**/*.spec.{ts,tsx,js,jsx}",
         "src/setupTests.ts"
       ],
       "rules": {
