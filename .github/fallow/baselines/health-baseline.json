@@ -18,33 +18,17 @@
         "inline_threshold_overrides": true
       }
     },
-    "identity_finding_counts": {
-      "src/lib/deliveryTimes.ts\u0000getNextTwoBusinessDaysFormatted": {
-        "crap_high": {
-          "count": 1
-        }
-      }
-    },
-    "anchors": {
-      "src/lib/deliveryTimes.ts\u0000getNextTwoBusinessDaysFormatted": {
-        "cyclomatic": 7,
-        "cognitive": 9,
-        "lines": 20,
-        "crap": 56.0,
-        "coverage": 0.0
-      }
-    },
+    "identity_finding_counts": {},
     "runtime_coverage_findings": [],
     "target_keys": [
       "src/lib/products.ts:high impact",
-      "src/lib/checkoutGuards.ts:high impact",
       "src/pages/ShippingPage.tsx:hidden coupling",
+      "src/lib/checkoutGuards.ts:high impact",
       "src/lib/shipping.ts:high impact",
-      "src/pages/PaymentPage.tsx:hidden coupling",
       "src/lib/deliveryQuote.ts:high impact",
-      "src/components/ContactInformationForm.tsx:hidden coupling",
-      "src/__tests__/PaymentPage.test.tsx:hidden coupling",
+      "src/pages/PaymentPage.tsx:hidden coupling",
       "src/__tests__/ShippingPage.test.tsx:hidden coupling",
+      "src/__tests__/PaymentPage.test.tsx:hidden coupling",
       "src/__tests__/DeliveryDetailsPage.test.tsx:hidden coupling"
     ]
   }

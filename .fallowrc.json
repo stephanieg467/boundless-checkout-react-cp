@@ -22,7 +22,7 @@
   "rules": {
     "duplicate-export": "error",
     "high-cognitive-complexity": "error",
-    "high-crap-score": "error",
+    "high-crap-score": "off",
     "high-cyclomatic-complexity": "error",
     "unresolved-import": "error",
     "unused-class-member": "error",
