@@ -7,6 +7,7 @@ import {ICheckoutStepWarning} from "../../lib/checkoutGuards";
 
 const initialState: IAppState = {
 	isInited: false,
+	totalsPending: false,
 	show: false,
 	globalError: null,
 	stepper: null,
@@ -38,8 +39,33 @@ const appSlice = createSlice({
 				...state,
 				show: false,
 				isInited: false,
+				totalsPending: false,
 				globalError: null,
 			};
+		},
+		// Nothing is saved to local storage here, because the order has no tax yet.
+		showContactStepWithPendingTotals(
+			state,
+			action: PayloadAction<
+				Required<Pick<IAppState, "items" | "stepper" | "stepWarning">> & {
+					savedOrder?: IOrderWithCustmAttr;
+				}
+			>,
+		) {
+			const {items, stepper, stepWarning, savedOrder} = action.payload;
+
+			return {
+				...state,
+				items,
+				stepper,
+				stepWarning,
+				order: savedOrder ?? state.order,
+				isInited: false,
+				totalsPending: true,
+			};
+		},
+		clearTotalsPending(state) {
+			state.totalsPending = false;
 		},
 		setCheckoutData(
 			state,
@@ -77,6 +103,7 @@ const appSlice = createSlice({
 				currency,
 				stepper,
 				isInited: true,
+				totalsPending: false,
 				total,
 				stepWarning: stepWarning ?? null,
 			};
@@ -154,6 +181,8 @@ const appSlice = createSlice({
 export const {
 	setBasicProps,
 	showCheckout,
+	showContactStepWithPendingTotals,
+	clearTotalsPending,
 	setCheckoutData,
 	addFilledStep,
 	setOrdersCustomer,
@@ -178,6 +207,8 @@ export type TOnCheckoutInited = (data: CovaCheckoutInitData) => void;
 export interface IAppState {
 	show: boolean;
 	isInited: boolean;
+	/** The contact step is showing while the tax request is still running. */
+	totalsPending: boolean;
 	globalError: string | null;
 	cartId?: string;
 	items?: CovaCartItem[];

@@ -10,7 +10,7 @@ import {useAppSelector} from "../../hooks/redux";
 import {parseLenientAmount} from "../../lib/paymentOutcome";
 
 export default function CartFooter({open}: ICartFooterProps) {
-	const {order: reduxOrder, total: reduxTotal} = useAppSelector(
+	const {order: reduxOrder, total: reduxTotal, totalsPending} = useAppSelector(
 		(state) => state.app,
 	);
 
@@ -21,6 +21,35 @@ export default function CartFooter({open}: ICartFooterProps) {
 
 	const {formatCurrency} = useFormatCurrency();
 	const {t} = useTranslation();
+
+	if (totalsPending) {
+		return (
+			<div className={clsx("bdl-cart__footer", {open})}>
+				<div className="bdl-cart__footer-row">
+					<h5 className="bdl-cart__footer-title">
+						{t("cart.footer.subTotal")}
+						<span className="bdl-cart__footer-value">
+							{" "}{formatCurrency(cart?.total?.total ?? 0)}
+						</span>
+					</h5>
+				</div>
+				<div className="bdl-cart__footer-row">
+					<h5 className="bdl-cart__footer-title">
+						Tax:
+						<span className="bdl-cart__footer-value">
+							{" "}{t("cart.footer.calculating")}
+						</span>
+					</h5>
+				</div>
+				<h4 className="bdl-cart__footer-row bdl-cart__footer-row_total">
+					{t("cart.footer.total")}{" "}
+					<span className="bdl-cart__footer-value">
+						{t("cart.footer.calculating")}
+					</span>
+				</h4>
+			</div>
+		);
+	}
 
 	const itemsSubTotal = parseLenientAmount(total?.itemsSubTotal?.price);
 	const servicesSubTotal = parseLenientAmount(total?.servicesSubTotal?.price);

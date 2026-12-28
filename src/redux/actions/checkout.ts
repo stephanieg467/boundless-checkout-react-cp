@@ -1,14 +1,16 @@
 import {AppThunk} from "../store";
 import {
+	clearTotalsPending,
 	setCheckoutData,
 	setCheckoutInited,
 	setGlobalError,
+	showContactStepWithPendingTotals,
 	TOnCheckoutInited,
 } from "../reducers/app";
 import {getCartOrRetrieve} from "../../hooks/getCartOrRetrieve";
 import {ICheckoutStepper, TCheckoutStep} from "../../types/common";
 import type {Cart, CovaCartItem, CovaCheckoutInitData, ICartTotal} from "../../types/cart";
-import {IOrderService, IOrderWithCustmAttr, ITotal, TPublishingStatus} from "../../types/Order";
+import {ICheckoutData, IOrderService, IOrderWithCustmAttr, ITotal, TPublishingStatus} from "../../types/Order";
 import {getCheckoutData} from "../../hooks/checkoutData";
 import {getOrderTaxes} from "../../lib/taxes";
 import {ordersDropShippingItems} from "../../lib/products";
@@ -61,7 +63,8 @@ type CheckoutDispatch = (
 	action:
 		| ReturnType<typeof setCheckoutData>
 		| ReturnType<typeof setCheckoutInited>
-		| ReturnType<typeof setGlobalError>,
+		| ReturnType<typeof setGlobalError>
+		| ReturnType<typeof showContactStepWithPendingTotals>,
 ) => void;
 
 type TaxSummary = ITotal["tax"];
@@ -102,7 +105,9 @@ type BuildCheckoutInitDataForCartParams = {
 	cart: CheckoutCartWithItems;
 	cartId?: string;
 	stateOrder: IOrderWithCustmAttr | undefined;
-	stateStepper: ICheckoutStepper | null | undefined;
+	checkoutData: ICheckoutData | null;
+	normalizedStepper: ICheckoutStepper;
+	stepWarning: StepWarning | null;
 };
 
 const resolveOrderTaxes = async (
@@ -295,11 +300,11 @@ const resolveRequestedCurrentStep = (requestedStepper: ICheckoutStepper) => {
 };
 
 const resolveBlockedCheckoutStep = (
-	initialOrder: IOrderWithCustmAttr,
+	checkoutDataOrder: CheckoutDataOrder,
 	requestedStepper: ICheckoutStepper,
 ) => {
 	const firstIncompleteStep = getFirstIncompleteCheckoutStep(
-		initialOrder,
+		checkoutDataOrder,
 		requestedStepper,
 	);
 
@@ -307,7 +312,7 @@ const resolveBlockedCheckoutStep = (
 
 	const requestedStepIsAllowed = canNavigateToCheckoutStep(
 		requestedStepper.currentStep,
-		initialOrder,
+		checkoutDataOrder,
 		requestedStepper,
 	);
 
@@ -320,12 +325,12 @@ const resolveBlockedCheckoutStep = (
 };
 
 const normalizeStepper = (
-	initialOrder: IOrderWithCustmAttr,
+	checkoutDataOrder: CheckoutDataOrder,
 	stateStepper: ICheckoutStepper | null | undefined,
 	steps: TCheckoutStep[],
 ) => {
 	const requestedStepper = buildRequestedStepper(stateStepper, steps);
-	const blockedCheckoutStep = resolveBlockedCheckoutStep(initialOrder, requestedStepper);
+	const blockedCheckoutStep = resolveBlockedCheckoutStep(checkoutDataOrder, requestedStepper);
 
 	const currentStep = blockedCheckoutStep
 		? blockedCheckoutStep.currentStep
@@ -389,11 +394,11 @@ const buildCheckoutInitDataForCart = async ({
 	cart,
 	cartId,
 	stateOrder,
-	stateStepper,
+	checkoutData,
+	normalizedStepper,
+	stepWarning,
 }: BuildCheckoutInitDataForCartParams): Promise<CheckoutInitDataWithWarning> => {
 	const {items, total: cartTotal} = cart;
-	const steps = buildCheckoutSteps(items);
-	const checkoutData = getCheckoutData();
 	const checkoutDataOrder = checkoutData?.order;
 
 	const totalOrderTaxes = await resolveOrderTaxes(items, checkoutDataOrder);
@@ -409,12 +414,6 @@ const buildCheckoutInitDataForCart = async ({
 		totalOrderTaxes,
 		tax,
 	});
-
-	const {stepper: normalizedStepper, stepWarning} = normalizeStepper(
-		initialOrder,
-		stateStepper,
-		steps,
-	);
 
 	return buildCheckoutInitData({
 		items,
@@ -442,19 +441,25 @@ const completeCheckoutInitialization = (
 	}
 };
 
-const handleCheckoutInitializationError = (
-	dispatch: CheckoutDispatch,
-	error: unknown,
-) => {
-	console.error(error);
-	dispatch(setGlobalError(CHECKOUT_INIT_ERROR));
-};
-
+/**
+ * Starts checkout from the saved cart. The contact step shows right away while
+ * tax is still loading. Aborting `signal` ignores a tax reply that arrives after
+ * the shopper has left, so old tax is never saved for a changed cart.
+ */
 export const initCheckoutByCart =
-	(config: {onCheckoutInited?: TOnCheckoutInited}): AppThunk =>
+	(config: {onCheckoutInited?: TOnCheckoutInited; signal?: AbortSignal}): AppThunk =>
 		async (dispatch, getState) => {
-			const {cartId, order, stepper} = getState().app;
-			const {onCheckoutInited} = config;
+			const {
+				cartId,
+				order: stateOrder,
+				stepper: stateStepper,
+				stepWarning: pendingStepWarning,
+				totalsPending: isRestart,
+			} = getState().app;
+
+			const {onCheckoutInited, signal} = config;
+
+			dispatch(setGlobalError(null));
 
 			const cart = getCartOrRetrieve();
 
@@ -465,15 +470,44 @@ export const initCheckoutByCart =
 					return;
 				}
 
+				const {items} = cart;
+				const checkoutData = getCheckoutData();
+				const savedOrder = checkoutData?.order;
+
+				const {stepper, stepWarning: newStepWarning} = normalizeStepper(
+					savedOrder,
+					stateStepper,
+					buildCheckoutSteps(items),
+				);
+
+				// The interrupted run already moved the shopper to the contact step, so this run cannot tell they were sent back.
+				const stepWarning = isRestart ? pendingStepWarning : newStepWarning;
+
+				if (stepper.currentStep === TCheckoutStep.contactInfo && !savedOrder?.tax_amount) {
+					dispatch(showContactStepWithPendingTotals({items, stepper, stepWarning, savedOrder}));
+				}
+
 				const data = await buildCheckoutInitDataForCart({
 					cart,
 					cartId,
-					stateOrder: order,
-					stateStepper: stepper,
+					stateOrder,
+					checkoutData,
+					normalizedStepper: stepper,
+					stepWarning,
 				});
+
+				if (signal?.aborted) {
+					// No later run has replaced this stepper, so the shopper left and their next visit is not a restart.
+					if (getState().app.stepper === stepper) dispatch(clearTotalsPending());
+
+					return;
+				}
 
 				completeCheckoutInitialization(dispatch, data, onCheckoutInited);
 			} catch (error) {
-				handleCheckoutInitializationError(dispatch, error);
+				if (signal?.aborted) return;
+
+				console.error(error);
+				dispatch(setGlobalError(CHECKOUT_INIT_ERROR));
 			}
 		};

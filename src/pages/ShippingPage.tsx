@@ -4,6 +4,7 @@ import Loading from "../components/Loading";
 import {useAppDispatch, useAppSelector} from "../hooks/redux";
 import {ICheckoutShippingPageData, TAddressType} from "../types/shippingForm";
 import ShippingForm from "./shippingPage/ShippingForm";
+import {loadPayHQ} from "./paymentPage/PayHQ/loadPayHQ";
 import {useTranslation} from "react-i18next";
 import {
 	DELIVERY_INFO,
@@ -92,6 +93,11 @@ export default function ShippingPage() {
 	useEffect(() => {
 		document.title = t("shippingForm.pageTitle");
 	}, []); //eslint-disable-line
+
+	useEffect(() => {
+		// If this download fails, the payment step tells the shopper.
+		loadPayHQ().catch(() => {});
+	}, []);
 
 	if (!isInited) {
 		return <Loading />;

@@ -11,9 +11,11 @@ import {useTranslation} from "react-i18next";
 import FreeShippingBanner from "./FreeShippingBanner";
 import {hasShipping} from "../lib/shipping";
 import {getCheckoutData} from "../hooks/checkoutData";
+import {useAppSelector} from "../hooks/redux";
 
 export default function Cart() {
 	const {order, total} = getCheckoutData() || {};
+	const totalsPending = useAppSelector((state) => state.app.totalsPending);
 	const orderHasShipping = order && hasShipping(order);
 	const [fullOpened, setFullOpened] = useState(true);
 	const {formatCurrency} = useFormatCurrency();
@@ -44,14 +46,16 @@ export default function Cart() {
 					)}
 				</a>
 				<h4 className="bdl-cart__total">
-					{total && formatCurrency(total.price ?? 0)}
+					{totalsPending
+						? t("cart.footer.calculating")
+						: total && formatCurrency(total.price ?? 0)}
 				</h4>
 			</div>
 			<div className={clsx("bdl-cart__full", {open: fullOpened})}>
 				{orderHasShipping && <FreeShippingBanner />}
 				<CartItems />
 			</div>
-			{!hasDisounts && order?.customer && (
+			{!totalsPending && !hasDisounts && order?.customer && (
 				<div className="bdl-cart__discount">
 					<CartDiscountForm />
 				</div>

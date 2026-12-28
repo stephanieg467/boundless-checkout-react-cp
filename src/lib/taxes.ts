@@ -16,6 +16,11 @@ export async function getOrderTaxes(cartItems: CovaCartItem[]): Promise<string> 
 			throw new Error("Failed to get taxes");
 		}
 
+		if (!resp.ok) {
+			console.error("Failed to get taxes", resp.status);
+			throw new Error("Failed to get taxes");
+		}
+
 		const [parseErr, data] = await to(resp.json());
 
 		if (parseErr) {

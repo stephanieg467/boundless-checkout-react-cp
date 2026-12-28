@@ -1,6 +1,6 @@
 import {vi} from "vitest";
 import {getCheckoutStepWarning} from "../lib/checkoutGuards";
-import {setLocalStorageCheckoutData} from "../hooks/checkoutData";
+import {getCheckoutData, setLocalStorageCheckoutData} from "../hooks/checkoutData";
 import {setCart} from "../hooks/getCartOrRetrieve";
 import {initCheckoutByCart} from "../redux/actions/checkout";
 import type {IAppState} from "../redux/reducers/app";
@@ -140,6 +140,54 @@ describe("initCheckoutByCart", () => {
 		expect(onCheckoutInited).not.toHaveBeenCalled();
 	});
 
+	it("shows the contact step before tax arrives, and saves and reports checkout only once it has", async () => {
+		const {promise: taxReply, resolve: sendTax} = Promise.withResolvers<Response>();
+		const onCheckoutInited = vi.fn();
+		stubCheckoutApi({"/api/covaTaxes": () => taxReply});
+		const store = makeStore(TCheckoutStep.contactInfo, {stepper: undefined});
+
+		const initialization = store.dispatch(initCheckoutByCart({onCheckoutInited}));
+
+		expect(store.getState().app).toMatchObject({
+			isInited: false,
+			items: [regularItem],
+			stepper: {currentStep: TCheckoutStep.contactInfo},
+		});
+		expect(getCheckoutData()).toBeNull();
+		expect(onCheckoutInited).not.toHaveBeenCalled();
+
+		sendTax(Response.json("1.23"));
+		await initialization;
+
+		expect(store.getState().app.isInited).toBe(true);
+		expect(getCheckoutData()?.total?.price).toBe("11.23");
+		expect(onCheckoutInited).toHaveBeenCalledTimes(1);
+	});
+
+	it("sets the checkout initialization error and saves nothing when the tax API returns an HTTP error", async () => {
+		stubCheckoutApi({
+			"/api/covaTaxes": () => Response.json({message: "tax service unavailable"}, {status: 500}),
+		});
+		vi.spyOn(console, "error").mockImplementation(() => {});
+
+		const appState = await dispatchInitCheckout(makeStore(TCheckoutStep.contactInfo));
+
+		expect(appState.globalError).toBe(
+			"Cannot initialize checkout. Please go back to the cart and try again.",
+		);
+		expect(appState.isInited).toBe(false);
+		expect(getCheckoutData()).toBeNull();
+	});
+
+	it("clears the error from an earlier visit when checkout starts again", async () => {
+		const appState = await dispatchInitCheckout(
+			makeStore(TCheckoutStep.contactInfo, {globalError: "Cannot initialize checkout."}),
+		);
+
+		expect(appState.globalError).toBeNull();
+		expect(appState.isInited).toBe(true);
+	});
+
 	it("reuses persisted tax data and total without calling the tax API", async () => {
 		const covaTaxes = vi.fn<CheckoutApiHandler>(() => Response.json("9.99"));
 		stubCheckoutApi({"/api/covaTaxes": covaTaxes});
@@ -257,6 +305,52 @@ describe("initCheckoutByCart", () => {
 
 		expect(appState.stepper?.currentStep).toBe(TCheckoutStep.contactInfo);
 		expect(appState.stepWarning).toEqual(getCheckoutStepWarning(TCheckoutStep.contactInfo));
+	});
+
+	it("keeps the contact warning when checkout restarts before tax arrives", async () => {
+		const {promise: tax, resolve: sendTax} = Promise.withResolvers<string>();
+		const firstRun = new AbortController();
+		const onCheckoutInited = vi.fn();
+		const contactWarning = getCheckoutStepWarning(TCheckoutStep.contactInfo);
+		stubCheckoutApi({"/api/covaTaxes": async () => Response.json(await tax)});
+		setLocalStorageCheckoutData({
+			order: makeOrder({customer: undefined, services: [], tax_amount: null}),
+			total: undefined,
+		});
+		const store = makeStore(TCheckoutStep.paymentMethod);
+
+		const interrupted = store.dispatch(initCheckoutByCart({signal: firstRun.signal}));
+		firstRun.abort();
+		const restarted = store.dispatch(initCheckoutByCart({onCheckoutInited}));
+
+		expect(store.getState().app.stepWarning).toEqual(contactWarning);
+
+		sendTax("1.23");
+		await Promise.all([interrupted, restarted]);
+
+		expect(store.getState().app.stepWarning).toEqual(contactWarning);
+		expect(onCheckoutInited).toHaveBeenCalledWith(expect.objectContaining({stepWarning: contactWarning}));
+	});
+
+	it("does not repeat the contact warning on a new visit after the shopper left before tax arrived", async () => {
+		const {promise: tax, resolve: sendTax} = Promise.withResolvers<string>();
+		const firstVisit = new AbortController();
+		stubCheckoutApi({"/api/covaTaxes": async () => Response.json(await tax)});
+		setLocalStorageCheckoutData({
+			order: makeOrder({customer: undefined, services: [], tax_amount: null}),
+			total: undefined,
+		});
+		const store = makeStore(TCheckoutStep.paymentMethod);
+
+		const abandoned = store.dispatch(initCheckoutByCart({signal: firstVisit.signal}));
+		firstVisit.abort();
+		sendTax("1.23");
+		await abandoned;
+
+		const appState = await dispatchInitCheckout(store);
+
+		expect(appState.stepper?.currentStep).toBe(TCheckoutStep.contactInfo);
+		expect(appState.stepWarning).toBeNull();
 	});
 
 	it("normalizes a current step ahead of incomplete shipping back to shippingAddress and sets the shipping warning", async () => {
