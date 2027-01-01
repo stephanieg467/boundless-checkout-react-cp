@@ -236,6 +236,70 @@ export function getDynamicDeliveryTimes(
 	};
 }
 
+export type DeliveryDay = {date: string; isToday: boolean; times: DeliveryTimeOption[]};
+
+const SEARCH_DAYS_AHEAD = 7;
+
+// 20:00 UTC is around midday in Vancouver all year, so stepping by UTC days never skips or repeats a Vancouver day.
+const toVancouverMidday = (calendarDay: string): Date => new Date(`${calendarDay}T20:00:00Z`);
+
+const longDateFormat = new Intl.DateTimeFormat("en-US", {
+	timeZone: "America/Vancouver",
+	weekday: "long",
+	month: "long",
+	day: "numeric",
+	year: "numeric",
+});
+
+/** Formats a `YYYY-MM-DD` calendar day the way orders and emails show it, such as `Saturday, January 2, 2027`. */
+export const formatDeliveryDate = (calendarDay: string): string =>
+	longDateFormat.format(toVancouverMidday(calendarDay));
+
+const findLaterDeliveryDay = (
+	deliveryTimesData: DeliveryTimeSlot[],
+	startDay: Date,
+	firstDayAhead: number,
+): DeliveryDay | null => {
+	for (let daysAhead = firstDayAhead; daysAhead <= SEARCH_DAYS_AHEAD; daysAhead++) {
+		const day = new Date(startDay);
+		day.setUTCDate(day.getUTCDate() + daysAhead);
+		const times = calculateSlotsForDate(day, deliveryTimesData, -1);
+
+		if (times.length > 0) {
+			return {date: longDateFormat.format(day), isToday: false, times};
+		}
+	}
+
+	return null;
+};
+
+/** Returns today if it still has times, otherwise the next day within a week that does; `null` means none was found. */
+export function findRegularDeliveryDay(deliveryTimesData: DeliveryTimeSlot[]): DeliveryDay | null {
+	const {year, month, day, hourVancouver, minuteVancouver} = getVancouverDateTime();
+	const today = new Date(Date.UTC(year, month - 1, day, 20));
+	const times = calculateSlotsForDate(today, deliveryTimesData, hourVancouver + minuteVancouver / 60);
+
+	if (times.length > 0) {
+		return {
+			date: longDateFormat.format(today),
+			isToday: true,
+			times: withAsapDeliveryOption(times, false),
+		};
+	}
+
+	return findLaterDeliveryDay(deliveryTimesData, today, 1);
+}
+
+/**
+ * Returns the first day with times from `earliestDate` (`YYYY-MM-DD`) to a week after it; `null` means none was found.
+ */
+export function findDropShipDeliveryDay(
+	deliveryTimesData: DeliveryTimeSlot[],
+	earliestDate: string,
+): DeliveryDay | null {
+	return findLaterDeliveryDay(deliveryTimesData, toVancouverMidday(earliestDate), 0);
+}
+
 const calculateSlotsForDate = (
 	date: Date,
 	deliveryTimesData: DeliveryTimeSlot[],
