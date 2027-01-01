@@ -123,30 +123,6 @@ export const getVancouverDateTime = (baseDate: Date = new Date()) => {
 	};
 };
 
-export const addBusinessDays = (date: Date, n: number): Date => {
-	let count = 0;
-	const current = new Date(date);
-
-	// If starting on a weekend, advance to the next business day first
-	while (true) {
-		const {dayOfWeek} = getVancouverDateTime(current);
-
-		if (dayOfWeek !== 0 && dayOfWeek !== 6) break;
-		current.setDate(current.getDate() + 1);
-	}
-
-	while (count < n) {
-		current.setDate(current.getDate() + 1);
-		const {dayOfWeek} = getVancouverDateTime(current);
-
-		if (dayOfWeek !== 0 && dayOfWeek !== 6) {
-			count++;
-		}
-	}
-
-	return current;
-};
-
 const formatTime = (time: number): string => {
 	const hour = Math.floor(time);
 	const minutes = Math.round((time - hour) * 60);
@@ -162,18 +138,7 @@ const getDateString = (year: number, month: number, day: number) => {
 	return `${year}-${month}-${day}`;
 };
 
-export type DeliveryTimesBase = {times: DeliveryTimeOption[]; isNextDay: boolean};
-
-export type DeliveryTimesWithDropShip = DeliveryTimesBase & {
-	dropShipTimes: {times: DeliveryTimeOption[]; date: string};
-};
-
-const withAsapDeliveryOption = (
-	times: DeliveryTimeOption[],
-	isNextDay: boolean,
-): DeliveryTimeOption[] => {
-	if (isNextDay) return times;
-
+const withAsapDeliveryOption = (times: DeliveryTimeOption[]): DeliveryTimeOption[] => {
 	if (times.some((option) => option.label === ASAP_DELIVERY_LABEL)) {
 		return times;
 	}
@@ -193,48 +158,6 @@ const withAsapDeliveryOption = (
 		...times,
 	];
 };
-
-export function getDynamicDeliveryTimes(
-	deliveryTimesData: DeliveryTimeSlot[],
-	returnBothDays?: boolean,
-): DeliveryTimesBase | DeliveryTimesWithDropShip {
-	const now = new Date();
-	const {hourVancouver, minuteVancouver} = getVancouverDateTime(now);
-	const currentTime = hourVancouver + minuteVancouver / 60;
-
-	let deliveryTimes = calculateSlotsForDate(now, deliveryTimesData, currentTime);
-	const isNextDay = deliveryTimes.length === 0;
-
-	if (isNextDay) {
-		const tomorrow = new Date(now);
-		tomorrow.setDate(tomorrow.getDate() + 1);
-		deliveryTimes = calculateSlotsForDate(tomorrow, deliveryTimesData, -1);
-	}
-
-	const base: DeliveryTimesBase = {
-		times: withAsapDeliveryOption(deliveryTimes, isNextDay),
-		isNextDay,
-	};
-
-	if (!returnBothDays) {
-		return base;
-	}
-
-	const dropShipDate = addBusinessDays(now, 2);
-	const dropShipSlots = calculateSlotsForDate(dropShipDate, deliveryTimesData, -1);
-
-	const dropShipDateLabel = new Intl.DateTimeFormat("en-CA", {
-		timeZone: "America/Vancouver",
-		weekday: "short",
-		month: "short",
-		day: "numeric",
-	}).format(dropShipDate);
-
-	return {
-		...base,
-		dropShipTimes: {times: dropShipSlots, date: dropShipDateLabel},
-	};
-}
 
 export type DeliveryDay = {date: string; isToday: boolean; times: DeliveryTimeOption[]};
 
@@ -283,7 +206,7 @@ export function findRegularDeliveryDay(deliveryTimesData: DeliveryTimeSlot[]): D
 		return {
 			date: longDateFormat.format(today),
 			isToday: true,
-			times: withAsapDeliveryOption(times, false),
+			times: withAsapDeliveryOption(times),
 		};
 	}
 
@@ -370,25 +293,4 @@ const calculateSlotsForDate = (
 	});
 
 	return deliveryTimes;
-};
-
-export const getNextTwoBusinessDaysFormatted = (): string => {
-	const date = addBusinessDays(new Date(), 2);
-	const month = date.toLocaleString("en-US", {month: "long", timeZone: "America/Vancouver"});
-
-	const day = parseInt(
-		date.toLocaleString("en-US", {day: "numeric", timeZone: "America/Vancouver"}),
-		10
-	);
-
-	const suffix =
-		day % 10 === 1 && day !== 11
-			? "st"
-			: day % 10 === 2 && day !== 12
-				? "nd"
-				: day % 10 === 3 && day !== 13
-					? "rd"
-					: "th";
-
-	return `${month} ${day}${suffix}`;
 };

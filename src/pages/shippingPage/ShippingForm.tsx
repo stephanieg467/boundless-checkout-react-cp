@@ -561,22 +561,16 @@ export default function ShippingForm({
 	const initialValues = useFormInitialValues(shippingPage);
 	const cartItemHasTickets = useCartHasTickets();
 
-	const {
-		isLoading,
-		isError,
-		data: deliveryTimes,
-	} = useDeliveryTimes({
-		returnTimeForTodayAndTwoDaysFromNow: false,
-	});
+	const {isLoading, isError, regularDeliveryDay} = useDeliveryTimes();
 
 	const {onSubmit, formikRef} = useSaveShippingForm({
 		shippingPage,
-		regularDeliveryOptions: deliveryTimes?.times,
+		regularDeliveryOptions: regularDeliveryDay?.times,
 		hasRegularItems,
 		hasDropShipItems,
 	});
 
-	const nextDayHelperText = deliveryTimes?.isNextDay
+	const nextDayHelperText = regularDeliveryDay && !regularDeliveryDay.isToday
 		? "NOTE: Delivery is closed for the day; your order will be delivered tomorrow."
 		: "Will be delivered today.";
 
@@ -614,7 +608,7 @@ export default function ShippingForm({
 						)}
 						<DeliverySelector
 							options={shippingPage.options}
-							deliveryTimeOptions={deliveryTimes?.times}
+							deliveryTimeOptions={regularDeliveryDay?.times}
 						/>
 						{delivery_id === DELIVERY_ID && hasRegularItems && (
 							<DeliveryTimeSelector
@@ -623,7 +617,7 @@ export default function ShippingForm({
 								helperText={nextDayHelperText}
 								formikProps={formikProps}
 							>
-								{renderDeliveryTimeOptions(deliveryTimes?.times, isLoading, isError)}
+								{renderDeliveryTimeOptions(regularDeliveryDay?.times, isLoading, isError)}
 							</DeliveryTimeSelector>
 						)}
 						{!isPickUpDelivery(delivery_id, shippingPage.options.delivery) && (

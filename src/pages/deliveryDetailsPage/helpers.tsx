@@ -2,7 +2,24 @@ import {Box, Typography, TextField} from "@mui/material";
 import {fieldAttrs} from "../../lib/formUtils";
 import {CovaCartItem} from "../../types/cart";
 import {FormikProps, FormikValues} from "formik";
-import type {DeliveryTimeOption} from "../../lib/deliveryTimes";
+import type {DeliveryDay, DeliveryTimeOption} from "../../lib/deliveryTimes";
+
+export const DELIVERY_UNAVAILABLE_TEXT =
+	"Delivery is currently unavailable. Please choose another delivery method.";
+
+/**
+ * Returns why `time` cannot be submitted, or `undefined` when it is offered on `deliveryDay`.
+ * A field error hides the helper text, so the error itself has to say that delivery is unavailable.
+ */
+export const getDeliveryTimeError = (
+	time: string | undefined,
+	deliveryDay: DeliveryDay | null | undefined,
+	requiredText: string,
+): string | undefined => {
+	if (deliveryDay === null) return DELIVERY_UNAVAILABLE_TEXT;
+
+	return deliveryDay?.times.some(({label}) => label === time) ? undefined : requiredText;
+};
 
 export const getDeliveryTimeOptionText = (
 	option: DeliveryTimeOption,

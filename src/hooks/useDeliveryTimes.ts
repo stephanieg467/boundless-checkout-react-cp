@@ -1,15 +1,10 @@
 import {useQuery} from "@tanstack/react-query";
 import to from "await-to-js";
 import {useMemo} from "react";
-import {getDynamicDeliveryTimes, type DeliveryTimeSlot} from "../lib/deliveryTimes";
+import {findRegularDeliveryDay, type DeliveryTimeSlot} from "../lib/deliveryTimes";
 
-interface UseDeliveryTimesOptions {
-	returnTimeForTodayAndTwoDaysFromNow?: boolean;
-}
-
-export const useDeliveryTimes = (options?: UseDeliveryTimesOptions) => {
-	const returnBothDays = options?.returnTimeForTodayAndTwoDaysFromNow ?? false;
-
+/** `regularDeliveryDay` is `undefined` until the schedule loads and `null` when no day within a week has times. */
+export const useDeliveryTimes = () => {
 	const {
 		isLoading: loadingDeliveryTimes,
 		isError: errorLoadingDeliveryTimes,
@@ -43,18 +38,16 @@ export const useDeliveryTimes = (options?: UseDeliveryTimesOptions) => {
 		},
 	});
 
-	const deliveryTimes = useMemo(() => {
+	const regularDeliveryDay = useMemo(() => {
 		if (!loadingDeliveryTimes && !errorLoadingDeliveryTimes && data) {
-			return returnBothDays
-				? getDynamicDeliveryTimes(data, true)
-				: getDynamicDeliveryTimes(data);
+			return findRegularDeliveryDay(data);
 		}
-	}, [loadingDeliveryTimes, errorLoadingDeliveryTimes, data, returnBothDays]);
+	}, [loadingDeliveryTimes, errorLoadingDeliveryTimes, data]);
 
 	return {
 		isLoading: loadingDeliveryTimes,
 		isError: errorLoadingDeliveryTimes,
-		data: deliveryTimes,
-		rawData: data,
+		regularDeliveryDay,
+		schedule: data,
 	};
 };

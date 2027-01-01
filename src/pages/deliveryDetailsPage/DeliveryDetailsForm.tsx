@@ -15,9 +15,11 @@ import {
 } from "../../hooks/checkoutData";
 import {IOrderWithCustmAttr} from "../../types/Order";
 import {useDeliveryTimes} from "../../hooks/useDeliveryTimes";
+import {useDropShipDate} from "../../hooks/useDropShipDate";
 import {
-	DeliveryTimesWithDropShip,
-	getNextTwoBusinessDaysFormatted,
+	findDropShipDeliveryDay,
+	formatDeliveryDate,
+	type DeliveryDay,
 } from "../../lib/deliveryTimes";
 import {
 	ordersDropShippingItems,
@@ -25,13 +27,15 @@ import {
 } from "../../lib/products";
 import {hasDeliveryId} from "../../lib/shipping";
 import {DELIVERY_ID, SELF_PICKUP_ID} from "../../constants";
-import {DeliveryTimeSelector, renderDeliveryTimeOptions} from "./helpers";
+import {
+	DELIVERY_UNAVAILABLE_TEXT,
+	DeliveryTimeSelector,
+	getDeliveryTimeError,
+	renderDeliveryTimeOptions,
+} from "./helpers";
 import ExtraErrors from "../../components/ExtraErrors";
 import CheckoutStepWarning from "../../components/CheckoutStepWarning";
 import {calculateCheckoutShippingTotals} from "../../lib/deliveryFee";
-
-const hasDropShipTimes = (data: unknown): data is DeliveryTimesWithDropShip =>
-	!!data && typeof data === "object" && "dropShipTimes" in data;
 
 interface IDeliveryDetailsFormValues {
 	delivery_time: string;
@@ -39,14 +43,25 @@ interface IDeliveryDetailsFormValues {
 }
 
 export const makeValidateDeliveryDetailsForm =
-	(_hasRegularItems: boolean, hasDropShipItems: boolean, isDelivery: boolean) =>
+	(
+		_hasRegularItems: boolean,
+		hasDropShipItems: boolean,
+		isDelivery: boolean,
+		dropShipDeliveryDay: DeliveryDay | null | undefined,
+	) =>
 		(values: IDeliveryDetailsFormValues) => {
 			const errors: Partial<Record<keyof IDeliveryDetailsFormValues, string>> =
 				{};
 
-			if (isDelivery && hasDropShipItems && !values.drop_ship_delivery_time) {
-				errors.drop_ship_delivery_time = "Drop-ship delivery time is required";
-			}
+			const dropShipTimeError = isDelivery && hasDropShipItems
+				? getDeliveryTimeError(
+					values.drop_ship_delivery_time,
+					dropShipDeliveryDay,
+					"Drop-ship delivery time is required",
+				)
+				: undefined;
+
+			if (dropShipTimeError) errors.drop_ship_delivery_time = dropShipTimeError;
 
 			return errors;
 		};
@@ -60,13 +75,27 @@ const useSaveDeliveryDetails = () => {
 	const dropShipItems = ordersDropShippingItems(items ?? []);
 	const hasDropShipItems = dropShipItems.length > 0;
 
+	const isPickup = !!(order && hasDeliveryId(order, SELF_PICKUP_ID));
+	const isDelivery = !!(order && hasDeliveryId(order, DELIVERY_ID));
+
 	const {
 		isLoading: loadingDeliveryTimes,
 		isError: errorLoadingDeliveryTimes,
-		data: deliveryTimes,
-	} = useDeliveryTimes({
-		returnTimeForTodayAndTwoDaysFromNow: hasDropShipItems,
-	});
+		regularDeliveryDay,
+		schedule,
+	} = useDeliveryTimes();
+
+	const {
+		isLoading: loadingDropShipDate,
+		isError: errorLoadingDropShipDate,
+		dropShipDate,
+	} = useDropShipDate(hasDropShipItems && (isDelivery || isPickup));
+
+	const errorLoadingDropShipTimes = errorLoadingDeliveryTimes || errorLoadingDropShipDate;
+
+	const dropShipDeliveryDay = !errorLoadingDropShipTimes && schedule && dropShipDate
+		? findDropShipDeliveryDay(schedule, dropShipDate)
+		: undefined;
 
 	const onSubmit = (
 		values: IDeliveryDetailsFormValues,
@@ -116,10 +145,8 @@ const useSaveDeliveryDetails = () => {
 			hasDropShipItems,
 			deliveryTime: checkoutDataOrder.delivery_time,
 			dropShipDeliveryTime: values.drop_ship_delivery_time,
-			regularOptions: deliveryTimes?.times,
-			dropShipOptions: hasDropShipTimes(deliveryTimes)
-				? deliveryTimes.dropShipTimes.times
-				: undefined,
+			regularOptions: regularDeliveryDay?.times,
+			dropShipOptions: dropShipDeliveryDay?.times,
 		});
 
 		const updatedServices = checkoutDataOrder.services?.map((service) =>
@@ -130,6 +157,9 @@ const useSaveDeliveryDetails = () => {
 
 		const updatedOrder: IOrderWithCustmAttr = {
 			...updatedOrderBase,
+			...(hasDropShipItems && {
+				drop_ship_delivery_date: dropShipDeliveryDay?.date,
+			}),
 			total_price: calculation.totalOrderPrice,
 			tax_amount: calculation.totalOrderTaxes,
 			service_total_price: calculation.shippingRate,
@@ -170,9 +200,12 @@ const useSaveDeliveryDetails = () => {
 		hasDropShipItems,
 		dropShipItems,
 		regularItems,
-		loadingDeliveryTimes,
-		errorLoadingDeliveryTimes,
-		deliveryTimes,
+		isPickup,
+		isDelivery,
+		loadingDropShipTimes: loadingDeliveryTimes || loadingDropShipDate,
+		errorLoadingDropShipTimes,
+		dropShipDate,
+		dropShipDeliveryDay,
 	};
 };
 
@@ -183,14 +216,15 @@ export default function DeliveryDetailsForm() {
 		hasDropShipItems,
 		dropShipItems,
 		regularItems,
-		loadingDeliveryTimes,
-		errorLoadingDeliveryTimes,
-		deliveryTimes,
+		isPickup,
+		isDelivery,
+		loadingDropShipTimes,
+		errorLoadingDropShipTimes,
+		dropShipDate,
+		dropShipDeliveryDay,
 	} = useSaveDeliveryDetails();
 
 	const {order} = useAppSelector((state) => state.app);
-	const isPickup = !!(order && hasDeliveryId(order, SELF_PICKUP_ID));
-	const isDelivery = !!(order && hasDeliveryId(order, DELIVERY_ID));
 	const isShipping = !isPickup && !isDelivery;
 
 	const initialValues: IDeliveryDetailsFormValues = {
@@ -200,9 +234,9 @@ export default function DeliveryDetailsForm() {
 		}),
 	};
 
-	const dropShipDateLabel = hasDropShipTimes(deliveryTimes)
-		? deliveryTimes.dropShipTimes.date
-		: "";
+	const dropShipHelperText = dropShipDeliveryDay
+		? `Will be delivered on ${dropShipDeliveryDay.date}`
+		: dropShipDeliveryDay === null ? DELIVERY_UNAVAILABLE_TEXT : "";
 
 	return (
 		<Formik
@@ -212,6 +246,7 @@ export default function DeliveryDetailsForm() {
 				hasRegularItems,
 				hasDropShipItems,
 				isDelivery,
+				dropShipDeliveryDay,
 			)}
 			validateOnChange={false}
 		>
@@ -237,20 +272,14 @@ export default function DeliveryDetailsForm() {
 						<DeliveryTimeSelector
 							items={dropShipItems}
 							field={"drop_ship_delivery_time"}
-							helperText={
-								dropShipDateLabel
-									? `Will be delivered on ${dropShipDateLabel}`
-									: ""
-							}
+							helperText={dropShipHelperText}
 							formikProps={formikProps}
 							showDeliveryFor={true}
 						>
 							{renderDeliveryTimeOptions(
-								hasDropShipTimes(deliveryTimes)
-									? deliveryTimes.dropShipTimes.times
-									: undefined,
-								loadingDeliveryTimes,
-								errorLoadingDeliveryTimes,
+								dropShipDeliveryDay === null ? [] : dropShipDeliveryDay?.times,
+								loadingDropShipTimes,
+								errorLoadingDropShipTimes,
 								order?.custom_attrs?.deliveryQuote?.fee,
 							)}
 						</DeliveryTimeSelector>
@@ -276,7 +305,9 @@ export default function DeliveryDetailsForm() {
 								variant="subtitle1"
 								sx={{mb: 1, fontWeight: "bold"}}
 							>
-								{`${getNextTwoBusinessDaysFormatted()} pickup for:`}
+								{dropShipDate
+									? `${formatDeliveryDate(dropShipDate)} pickup for:`
+									: "Pickup in 2 business days for:"}
 							</Typography>
 							<ul>
 								{dropShipItems.map((item, i) => {

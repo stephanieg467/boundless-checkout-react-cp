@@ -1,6 +1,5 @@
 import {vi} from "vitest";
 import {
-	addBusinessDays,
 	findDropShipDeliveryDay,
 	findRegularDeliveryDay,
 	type DeliveryTimeSlot,
@@ -30,25 +29,6 @@ const normalizeMissingAsapToFalse = (
 	applyDeliveryFee,
 	asapDeliveryAvailable: asapDeliveryAvailable ?? false,
 }));
-
-describe("addBusinessDays", () => {
-
-	it("adds 2 business days from a Friday (Friday + 2 = Tuesday, skipping weekend)", () => {
-		// 2026-04-03 is a Friday
-		const friday = new Date("2026-04-03T12:00:00Z");
-		const result = addBusinessDays(friday, 2);
-		const {year, month, day} = getVancouverDateTimeParts(result);
-		expect(`${year}-${month}-${day}`).toBe("2026-4-7"); // Tuesday
-	});
-
-	it("adds 2 business days from a Saturday (Saturday + 2 = Wednesday, skipping Sunday)", () => {
-		// 2026-04-04 is a Saturday
-		const saturday = new Date("2026-04-04T12:00:00Z");
-		const result = addBusinessDays(saturday, 2);
-		const {year, month, day} = getVancouverDateTimeParts(result);
-		expect(`${year}-${month}-${day}`).toBe("2026-4-8"); // Wednesday
-	});
-});
 
 describe("findRegularDeliveryDay slot cutoff", () => {
 	afterEach(() => {
@@ -284,26 +264,3 @@ describe("delivery day date", () => {
 		expect(findDropShipDeliveryDay(slots, "2027-01-08")?.date).toBe("Saturday, January 9, 2027");
 	});
 });
-
-// Helper to extract date parts in Vancouver time for assertions
-function getVancouverDateTimeParts(date: Date) {
-	const formatter = new Intl.DateTimeFormat("en-CA", {
-		timeZone: "America/Vancouver",
-		year: "numeric",
-		month: "numeric",
-		day: "numeric",
-	});
-
-	const parts = formatter.formatToParts(date);
-	let year = 0, month = 0, day = 0;
-
-	for (const part of parts) {
-		if (part.type === "year") year = parseInt(part.value);
-
-		if (part.type === "month") month = parseInt(part.value);
-
-		if (part.type === "day") day = parseInt(part.value);
-	}
-
-	return {year, month, day};
-}
