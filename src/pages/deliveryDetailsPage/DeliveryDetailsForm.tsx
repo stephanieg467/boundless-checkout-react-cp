@@ -99,14 +99,12 @@ const useSaveDeliveryDetails = () => {
 
 	const onSubmit = (
 		values: IDeliveryDetailsFormValues,
-		{setSubmitting, setErrors}: FormikHelpers<IDeliveryDetailsFormValues>,
+		{setSubmitting, setFieldError}: FormikHelpers<IDeliveryDetailsFormValues>,
 	) => {
 		const {order: checkoutDataOrder, total} = getCheckoutData() || {};
 
 		if (!order || !checkoutDataOrder || !total) {
-			setErrors({
-				_error: "No order found. Please return to menu and try again.",
-			} as any);
+			setFieldError("_error", "No order found. Please return to menu and try again.");
 			setSubmitting(false);
 
 			return;

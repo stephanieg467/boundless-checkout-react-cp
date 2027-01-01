@@ -471,7 +471,7 @@ const useSaveShippingForm = ({
 							shipping: {
 								...total.tax.shipping,
 								shippingTaxes: shippingCalculation.shippingTax.toString(),
-							} as any,
+							},
 							totalTaxAmount: shippingCalculation.totalOrderTaxes,
 						},
 						servicesSubTotal: {

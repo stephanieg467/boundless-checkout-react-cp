@@ -12,10 +12,10 @@ const shippingCustomAttrKeys = [
 ];
 
 const removeKeys = <T extends object>(
-	source: T | undefined,
-	keys: string[],
+	source: T,
+	keys: (keyof T)[],
 ): T => {
-	const next = {...(source ?? {})} as T & Record<string, unknown>;
+	const next = {...source};
 	keys.forEach((key) => delete next[key]);
 
 	return next;
@@ -84,7 +84,7 @@ export const clearCheckoutProgressAfterContactSave = (
 export const clearProgressAfterContact = (
 	order: IOrderWithCustmAttr,
 	total: ITotal | undefined,
-): {order: IOrderWithCustmAttr; total: ITotal | undefined} => {
+) => {
 	const shippingTax = numeric(order.custom_attrs?.shippingTax, "custom_attrs.shippingTax");
 	const shippingRate = numeric(order.custom_attrs?.shippingRate, "custom_attrs.shippingRate");
 	const tip = numeric(order.tip, "order.tip");
@@ -101,7 +101,7 @@ export const clearProgressAfterContact = (
 		total_price: totalPrice,
 	};
 
-	const nextTotal = total
+	const nextTotal: ITotal | undefined = total
 		? {
 			...total,
 			price: totalPrice,

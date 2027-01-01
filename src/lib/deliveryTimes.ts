@@ -39,13 +39,14 @@ const getSchedule = (
 ): TimeWindow[] => {
 	return deliveryTimesData
 		? deliveryTimesData
-			.filter((slot) => slot.days.includes(weekdayName))
-			.map((slot) => ({
-				start: parseTimeStringToNumber(slot.timeStart),
-				end: parseTimeStringToNumber(slot.timeEnd),
-				applyDeliveryFee: slot.applyDeliveryFee ?? true,
-				asapDeliveryAvailable: slot.asapDeliveryAvailable ?? false,
-			}))
+			.flatMap((slot) => slot.days.includes(weekdayName)
+				? [{
+					start: parseTimeStringToNumber(slot.timeStart),
+					end: parseTimeStringToNumber(slot.timeEnd),
+					applyDeliveryFee: slot.applyDeliveryFee ?? true,
+					asapDeliveryAvailable: slot.asapDeliveryAvailable ?? false,
+				}]
+				: [])
 			.sort((a, b) => a.start - b.start)
 		: [];
 };
@@ -100,20 +101,7 @@ export const getVancouverDateTime = (baseDate: Date = new Date()) => {
 		}
 	}
 
-	const dayMap: {[key: string]: number} = {
-		Sunday: 0,
-		Monday: 1,
-		Tuesday: 2,
-		Wednesday: 3,
-		Thursday: 4,
-		Friday: 5,
-		Saturday: 6,
-	};
-
-	const dayOfWeek = dayMap[weekdayName];
-
 	return {
-		dayOfWeek,
 		hourVancouver,
 		minuteVancouver,
 		year,
@@ -235,32 +223,27 @@ const calculateSlotsForDate = (
 	const regularSchedule = getSchedule(weekdayName, deliveryTimesData);
 
 	// Exception Dates for 2026
-	const exceptionSchedules: {[key: string]: TimeWindow[]} = {
-		"2026-1-22": [
+	const exceptionSchedules = new Map<string, TimeWindow[]>([
+		["2026-1-22", [
 			{start: 11, end: 13, applyDeliveryFee: true, asapDeliveryAvailable: false},
 			{start: 15, end: 16, applyDeliveryFee: true, asapDeliveryAvailable: false},
-		],
-		"2026-1-24": [
+		]],
+		["2026-1-24", [
 			{start: 13, end: 17, applyDeliveryFee: true, asapDeliveryAvailable: false},
 			{start: 20, end: 21, applyDeliveryFee: true, asapDeliveryAvailable: false},
-		],
-		"2026-1-26": [
+		]],
+		["2026-1-26", [
 			{start: 11, end: 13, applyDeliveryFee: true, asapDeliveryAvailable: false},
 			{start: 15, end: 17, applyDeliveryFee: true, asapDeliveryAvailable: false},
-		],
-		"2026-1-27": [
+		]],
+		["2026-1-27", [
 			{start: 11, end: 13, applyDeliveryFee: true, asapDeliveryAvailable: false},
 			{start: 15, end: 16, applyDeliveryFee: true, asapDeliveryAvailable: false},
 			{start: 19, end: 20.5, applyDeliveryFee: true, asapDeliveryAvailable: false},
-		],
-	};
+		]],
+	]);
 
-	// Determine applicable schedule
-	let schedule = regularSchedule;
-
-	if (exceptionSchedules[dateString]) {
-		schedule = exceptionSchedules[dateString];
-	}
+	const schedule = exceptionSchedules.get(dateString) ?? regularSchedule;
 
 	const deliveryTimes: DeliveryTimeOption[] = [];
 
