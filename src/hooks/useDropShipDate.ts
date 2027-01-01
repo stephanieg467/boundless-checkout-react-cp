@@ -31,5 +31,6 @@ export const useDropShipDate = (enabled: boolean) => {
 		},
 	});
 
-	return {isLoading, isError, dropShipDate: data};
+	// A failed refetch keeps the old data, and an old date must not be promised.
+	return {isLoading, isError, dropShipDate: isError ? undefined : data};
 };
