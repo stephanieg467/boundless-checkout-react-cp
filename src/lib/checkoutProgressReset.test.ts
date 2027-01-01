@@ -96,7 +96,9 @@ const makeOrder = (overrides: Partial<IOrderWithCustmAttr> = {}): IOrderWithCust
 		loyaltyTier: "gold",
 	},
 	delivery_time: "10:00 AM",
+	delivery_date: "Saturday, January 2, 2027",
 	drop_ship_delivery_time: "2:00 PM",
+	drop_ship_delivery_date: "Wednesday, January 6, 2027",
 	tip: "0.00",
 	...overrides,
 });
@@ -124,7 +126,9 @@ describe("checkout progress reset", () => {
 		expect(result.servicesSubTotal).toBeUndefined();
 
 		expect(result.delivery_time).toBeUndefined();
+		expect(result.delivery_date).toBeUndefined();
 		expect(result.drop_ship_delivery_time).toBeUndefined();
+		expect(result.drop_ship_delivery_date).toBeUndefined();
 		expect(result.payment_method_id).toBeNull();
 		expect(result.paid_at).toBeNull();
 		expect(result.paymentMethod).toBeUndefined();
@@ -165,7 +169,9 @@ describe("checkout progress reset", () => {
 		expect(result.tip).toBeUndefined();
 
 		expect(result.delivery_time).toBeUndefined();
+		expect(result.delivery_date).toBeUndefined();
 		expect(result.drop_ship_delivery_time).toBeUndefined();
+		expect(result.drop_ship_delivery_date).toBeUndefined();
 		expect(result.payment_method_id).toBeNull();
 		expect(result.paid_at).toBeNull();
 		expect(result.paymentMethod).toBeUndefined();

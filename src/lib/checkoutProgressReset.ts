@@ -49,7 +49,9 @@ export const clearPaymentAndDeliveryProgress = (
 		paid_at: null,
 		paymentMethod: undefined,
 		delivery_time: undefined,
+		delivery_date: undefined,
 		drop_ship_delivery_time: undefined,
+		drop_ship_delivery_date: undefined,
 		custom_attrs: removeKeys(order.custom_attrs, laterProgressCustomAttrKeys),
 	};
 };

@@ -199,17 +199,27 @@ const buildInitialOrderPaymentFields = (checkoutDataOrder: CheckoutDataOrder) =>
 	tip: resolveTip(checkoutDataOrder),
 });
 
-const buildDeliveryTimeFields = (
-	checkoutDataOrder: CheckoutDataOrder,
-): Partial<Pick<IOrderWithCustmAttr, "delivery_time" | "drop_ship_delivery_time">> => {
-	const deliveryTimeFields: Partial<Pick<IOrderWithCustmAttr, "delivery_time" | "drop_ship_delivery_time">> = {};
+type DeliveryTimeFields = Partial<
+	Pick<IOrderWithCustmAttr, "delivery_time" | "delivery_date" | "drop_ship_delivery_time" | "drop_ship_delivery_date">
+>;
+
+const buildDeliveryTimeFields = (checkoutDataOrder: CheckoutDataOrder): DeliveryTimeFields => {
+	const deliveryTimeFields: DeliveryTimeFields = {};
 
 	if (checkoutDataOrder?.delivery_time) {
 		deliveryTimeFields.delivery_time = checkoutDataOrder.delivery_time;
 	}
 
+	if (checkoutDataOrder?.delivery_date) {
+		deliveryTimeFields.delivery_date = checkoutDataOrder.delivery_date;
+	}
+
 	if (checkoutDataOrder?.drop_ship_delivery_time) {
 		deliveryTimeFields.drop_ship_delivery_time = checkoutDataOrder.drop_ship_delivery_time;
+	}
+
+	if (checkoutDataOrder?.drop_ship_delivery_date) {
+		deliveryTimeFields.drop_ship_delivery_date = checkoutDataOrder.drop_ship_delivery_date;
 	}
 
 	return deliveryTimeFields;
