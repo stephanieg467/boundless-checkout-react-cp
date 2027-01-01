@@ -282,6 +282,53 @@ describe("ShippingForm checkout address persistence", () => {
 		const saved = await continueToPayment();
 
 		expect(saved.order.delivery_time).toBe(PAID_SLOT);
+		expect(saved.order.delivery_date).toBe("Wednesday, July 8, 2026");
+	});
+
+	it("makes the customer accept a later delivery date before choosing and saving a time", async () => {
+		const {continueToPayment} = setup({
+			order: {services: [pickupService()]},
+			deliveryTimes: [{days: ["Friday"], timeStart: "10:00", timeEnd: "11:00"}],
+		});
+
+		await screen.findByText(/^Delivery fee is based on/);
+		fireEvent.click(screen.getByRole("radio", {name: DELIVERY_OPTION}));
+
+		const dialog = await screen.findByRole("dialog", {name: "Delivery is closed for today"});
+		expect(dialog).toHaveAccessibleDescription("Your order will be delivered on Friday, July 10, 2026.");
+
+		fireEvent.keyDown(dialog, {key: "Escape"});
+		expect(screen.getByRole("dialog")).toBeVisible();
+
+		fireEvent.click(within(dialog).getByRole("button", {name: "Accept"}));
+		await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+		fillAddress(addressSection("Delivery address"));
+		await chooseDeliveryTime(PAID_SLOT);
+
+		const saved = await continueToPayment();
+
+		expect(saved.order.delivery_time).toBe(PAID_SLOT);
+		expect(saved.order.delivery_date).toBe("Friday, July 10, 2026");
+	});
+
+	it("asks again and clears the chosen time when a restored order's delivery date has changed", async () => {
+		setup({
+			order: {
+				services: [deliveryService()],
+				delivery_time: PAID_SLOT,
+				delivery_date: "Thursday, July 9, 2026",
+			},
+			deliveryTimes: [{days: ["Friday"], timeStart: "10:00", timeEnd: "11:00"}],
+		});
+
+		const dialog = await screen.findByRole("dialog", {name: "Delivery is closed for today"});
+		expect(dialog).toHaveAccessibleDescription("Your order will be delivered on Friday, July 10, 2026.");
+
+		fireEvent.click(within(dialog).getByRole("button", {name: "Accept"}));
+		await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+		expect(deliveryTimeSelector()).toHaveValue("");
 	});
 
 	it("persists the Delivery fee when the selected regular delivery time applies the fee", async () => {

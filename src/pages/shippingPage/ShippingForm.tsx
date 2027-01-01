@@ -1,4 +1,4 @@
-import React, {useEffect, useRef} from "react";
+import React, {useEffect, useRef, useState} from "react";
 import {Form, Formik, FormikHelpers, FormikProps, useFormikContext} from "formik";
 import ExtraErrors from "../../components/ExtraErrors";
 import {Alert, Box, Button, Typography} from "@mui/material";
@@ -10,6 +10,7 @@ import {
 	IShippingFormValues,
 	TAddressType,
 } from "../../types/shippingForm";
+import DeliveryDateDialog from "./shippingForm/DeliveryDateDialog";
 import DeliverySelector from "./shippingForm/DeliverySelector";
 import {useAppDispatch, useAppSelector} from "../../hooks/redux";
 import {dispatchFormikSubmitPromise} from "../../lib/formikSubmit";
@@ -46,11 +47,13 @@ import CheckoutStepWarning from "../../components/CheckoutStepWarning";
 import {clearPaymentAndDeliveryProgress} from "../../lib/checkoutProgressReset";
 import {useDeliveryTimes} from "../../hooks/useDeliveryTimes";
 import {
+	DELIVERY_UNAVAILABLE_TEXT,
 	DeliveryTimeSelector,
+	getDeliveryTimeError,
 	renderDeliveryTimeOptions,
 } from "../deliveryDetailsPage/helpers";
 import {calculateCheckoutShippingTotals} from "../../lib/deliveryFee";
-import type {DeliveryTimeOption} from "../../lib/deliveryTimes";
+import type {DeliveryDay} from "../../lib/deliveryTimes";
 import {requestDeliveryQuote} from "../../lib/deliveryQuote";
 import type {DeliveryQuoteRequest, DeliveryQuoteResponse} from "../../lib/deliveryQuote";
 
@@ -151,9 +154,12 @@ const isBCPostalCode = (postalCode: string): boolean => {
 };
 
 // Custom validation function for shipping form
-const makeValidateShippingForm = (hasRegularItems: boolean) =>
+const makeValidateShippingForm = (
+	hasRegularItems: boolean,
+	regularDeliveryDay: DeliveryDay | null | undefined,
+) =>
 	(values: IShippingFormValues) => {
-		const errors: any = {};
+		const errors: Record<string, string> = {};
 
 		// Validate BC postal code for Delivery method
 		if (values.delivery_id === DELIVERY_ID && values.shipping_address.zip) {
@@ -174,13 +180,11 @@ const makeValidateShippingForm = (hasRegularItems: boolean) =>
 			}
 		}
 
-		if (
-			hasRegularItems &&
-			values.delivery_id === DELIVERY_ID &&
-			!values.delivery_time
-		) {
-			errors.delivery_time = "Delivery time is required";
-		}
+		const deliveryTimeError = hasRegularItems && values.delivery_id === DELIVERY_ID
+			? getDeliveryTimeError(values.delivery_time, regularDeliveryDay, "Delivery time is required")
+			: undefined;
+
+		if (deliveryTimeError) errors.delivery_time = deliveryTimeError;
 
 		return errors;
 	};
@@ -267,12 +271,12 @@ function toDeliveryQuoteAddress(address: IAddressFormFields): DeliveryQuoteReque
 
 const useSaveShippingForm = ({
 	shippingPage,
-	regularDeliveryOptions,
+	regularDeliveryDay,
 	hasRegularItems,
 	hasDropShipItems,
 }: {
 	shippingPage: ICheckoutShippingPageData;
-	regularDeliveryOptions?: DeliveryTimeOption[];
+	regularDeliveryDay: DeliveryDay | null | undefined;
 	hasRegularItems: boolean;
 	hasDropShipItems: boolean;
 }) => {
@@ -419,7 +423,7 @@ const useSaveShippingForm = ({
 					hasDropShipItems,
 					deliveryTime: values.delivery_time,
 					dropShipDeliveryTime: order.drop_ship_delivery_time,
-					regularOptions: regularDeliveryOptions,
+					regularOptions: regularDeliveryDay?.times,
 				});
 
 				const selectedService = service(delivery_id, shippingCalculation.shippingRate);
@@ -428,9 +432,6 @@ const useSaveShippingForm = ({
 
 				const updatedOrder: IOrderWithCustmAttr = {
 					...order,
-					...(delivery_id === DELIVERY_ID && hasRegularItems
-						? {delivery_time: values.delivery_time}
-						: {delivery_time: undefined}),
 					total_price: shippingCalculation.totalOrderPrice,
 					tax_amount: shippingCalculation.totalOrderTaxes,
 					service_total_price: shippingCalculation.shippingRate,
@@ -455,9 +456,10 @@ const useSaveShippingForm = ({
 
 				const checkoutOrder = {
 					...clearPaymentAndDeliveryProgress(updatedOrder),
-					...(delivery_id === DELIVERY_ID && hasRegularItems
-						? {delivery_time: values.delivery_time}
-						: {delivery_time: undefined}),
+					...(delivery_id === DELIVERY_ID && hasRegularItems && {
+						delivery_time: values.delivery_time,
+						delivery_date: regularDeliveryDay?.date,
+					}),
 				};
 
 				if (total) {
@@ -562,24 +564,36 @@ export default function ShippingForm({
 	const cartItemHasTickets = useCartHasTickets();
 
 	const {isLoading, isError, regularDeliveryDay} = useDeliveryTimes();
+	const savedDeliveryDate = useAppSelector((state) => state.app.order?.delivery_date);
+	const [acceptedDate, setAcceptedDate] = useState(savedDeliveryDate);
 
 	const {onSubmit, formikRef} = useSaveShippingForm({
 		shippingPage,
-		regularDeliveryOptions: regularDeliveryDay?.times,
+		regularDeliveryDay,
 		hasRegularItems,
 		hasDropShipItems,
 	});
 
-	const nextDayHelperText = regularDeliveryDay && !regularDeliveryDay.isToday
-		? "NOTE: Delivery is closed for the day; your order will be delivered tomorrow."
-		: "Will be delivered today.";
+	const laterDeliveryText = regularDeliveryDay && !regularDeliveryDay.isToday
+		? `Your ${hasDropShipItems ? "regular items" : "order"} will be delivered on ${regularDeliveryDay.date}.`
+		: undefined;
+
+	let deliveryTimeHelperText = "";
+
+	if (regularDeliveryDay === null) {
+		deliveryTimeHelperText = DELIVERY_UNAVAILABLE_TEXT;
+	} else if (laterDeliveryText) {
+		deliveryTimeHelperText = `NOTE: ${laterDeliveryText}`;
+	} else if (regularDeliveryDay) {
+		deliveryTimeHelperText = `Will be delivered today, ${regularDeliveryDay.date}.`;
+	}
 
 	return (
 		<Formik
 			innerRef={formikRef}
 			initialValues={initialValues}
 			onSubmit={onSubmit}
-			validate={makeValidateShippingForm(hasRegularItems)}
+			validate={makeValidateShippingForm(hasRegularItems, regularDeliveryDay)}
 		>
 			{(formikProps) => {
 				const {values} = formikProps;
@@ -614,11 +628,29 @@ export default function ShippingForm({
 							<DeliveryTimeSelector
 								items={regularItems}
 								field="delivery_time"
-								helperText={nextDayHelperText}
+								helperText={deliveryTimeHelperText}
 								formikProps={formikProps}
 							>
-								{renderDeliveryTimeOptions(regularDeliveryDay?.times, isLoading, isError)}
+								{renderDeliveryTimeOptions(
+									regularDeliveryDay === null ? [] : regularDeliveryDay?.times,
+									isLoading,
+									isError,
+								)}
 							</DeliveryTimeSelector>
+						)}
+						{laterDeliveryText && (
+							<DeliveryDateDialog
+								open={
+									delivery_id === DELIVERY_ID && hasRegularItems && regularDeliveryDay?.date !== acceptedDate
+								}
+								onAccept={() => {
+									setAcceptedDate(regularDeliveryDay?.date);
+									// Validating now would hide the delivery date behind a "required" error.
+									void formikProps.setFieldValue("delivery_time", "", false);
+								}}
+							>
+								{laterDeliveryText}
+							</DeliveryDateDialog>
 						)}
 						{!isPickUpDelivery(delivery_id, shippingPage.options.delivery) && (
 							<AddressesFields shippingPage={shippingPage} />
