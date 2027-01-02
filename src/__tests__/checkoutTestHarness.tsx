@@ -14,6 +14,7 @@ type CheckoutEndpoint =
 	| "/api/covaTaxes"
 	| "/api/deliveryQuote"
 	| "/api/deliveryTimes"
+	| "/api/dropShipDate"
 	| "/api/payfirmaSale";
 
 export type CheckoutApiHandler = (requestBody: string) => Response | Promise<Response>;

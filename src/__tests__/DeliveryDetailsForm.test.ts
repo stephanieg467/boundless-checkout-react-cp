@@ -1,9 +1,16 @@
 import {makeValidateDeliveryDetailsForm} from "../pages/deliveryDetailsPage/DeliveryDetailsForm";
+import type {DeliveryDay} from "../lib/deliveryTimes";
+
+const dropShipDay: DeliveryDay = {
+	date: "Wednesday, January 6, 2027",
+	isToday: false,
+	times: [{label: "2pm - 3pm", applyDeliveryFee: true}],
+};
 
 describe("makeValidateDeliveryDetailsForm", () => {
-	const validate = makeValidateDeliveryDetailsForm(true, false, true);
-	const validateWithDropShip = makeValidateDeliveryDetailsForm(true, true, true);
-	const validateDropShipOnly = makeValidateDeliveryDetailsForm(false, true, true);
+	const validate = makeValidateDeliveryDetailsForm(true, false, true, undefined);
+	const validateWithDropShip = makeValidateDeliveryDetailsForm(true, true, true, dropShipDay);
+	const validateDropShipOnly = makeValidateDeliveryDetailsForm(false, true, true, dropShipDay);
 
 	it("does not require delivery_time for regular items", () => {
 		expect(validate({delivery_time: ""})).toEqual({});
@@ -24,9 +31,25 @@ describe("makeValidateDeliveryDetailsForm", () => {
 		});
 	});
 
-	it("passes for drop-ship-only cart when drop_ship_delivery_time is set", () => {
+	it("passes for drop-ship-only cart when drop_ship_delivery_time is offered", () => {
 		expect(
-			validateDropShipOnly({delivery_time: "", drop_ship_delivery_time: "2:00 PM"})
+			validateDropShipOnly({delivery_time: "", drop_ship_delivery_time: "2pm - 3pm"})
 		).toEqual({});
+	});
+
+	it("rejects a restored drop_ship_delivery_time that is not offered or whose day is not loaded", () => {
+		const required = {drop_ship_delivery_time: "Drop-ship delivery time is required"};
+		const validateWithoutDay = makeValidateDeliveryDetailsForm(false, true, true, undefined);
+
+		expect(validateDropShipOnly({delivery_time: "", drop_ship_delivery_time: "9am - 10am"})).toEqual(required);
+		expect(validateWithoutDay({delivery_time: "", drop_ship_delivery_time: "2pm - 3pm"})).toEqual(required);
+	});
+
+	it("says delivery is unavailable when no drop-ship day was found", () => {
+		const validateUnavailable = makeValidateDeliveryDetailsForm(false, true, true, null);
+
+		expect(validateUnavailable({delivery_time: "", drop_ship_delivery_time: "2pm - 3pm"})).toEqual({
+			drop_ship_delivery_time: "Delivery is currently unavailable. Please choose another delivery method.",
+		});
 	});
 });

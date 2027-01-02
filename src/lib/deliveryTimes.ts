@@ -39,13 +39,14 @@ const getSchedule = (
 ): TimeWindow[] => {
 	return deliveryTimesData
 		? deliveryTimesData
-			.filter((slot) => slot.days.includes(weekdayName))
-			.map((slot) => ({
-				start: parseTimeStringToNumber(slot.timeStart),
-				end: parseTimeStringToNumber(slot.timeEnd),
-				applyDeliveryFee: slot.applyDeliveryFee ?? true,
-				asapDeliveryAvailable: slot.asapDeliveryAvailable ?? false,
-			}))
+			.flatMap((slot) => slot.days.includes(weekdayName)
+				? [{
+					start: parseTimeStringToNumber(slot.timeStart),
+					end: parseTimeStringToNumber(slot.timeEnd),
+					applyDeliveryFee: slot.applyDeliveryFee ?? true,
+					asapDeliveryAvailable: slot.asapDeliveryAvailable ?? false,
+				}]
+				: [])
 			.sort((a, b) => a.start - b.start)
 		: [];
 };
@@ -100,20 +101,7 @@ export const getVancouverDateTime = (baseDate: Date = new Date()) => {
 		}
 	}
 
-	const dayMap: {[key: string]: number} = {
-		Sunday: 0,
-		Monday: 1,
-		Tuesday: 2,
-		Wednesday: 3,
-		Thursday: 4,
-		Friday: 5,
-		Saturday: 6,
-	};
-
-	const dayOfWeek = dayMap[weekdayName];
-
 	return {
-		dayOfWeek,
 		hourVancouver,
 		minuteVancouver,
 		year,
@@ -121,30 +109,6 @@ export const getVancouverDateTime = (baseDate: Date = new Date()) => {
 		day,
 		weekdayName,
 	};
-};
-
-export const addBusinessDays = (date: Date, n: number): Date => {
-	let count = 0;
-	const current = new Date(date);
-
-	// If starting on a weekend, advance to the next business day first
-	while (true) {
-		const {dayOfWeek} = getVancouverDateTime(current);
-
-		if (dayOfWeek !== 0 && dayOfWeek !== 6) break;
-		current.setDate(current.getDate() + 1);
-	}
-
-	while (count < n) {
-		current.setDate(current.getDate() + 1);
-		const {dayOfWeek} = getVancouverDateTime(current);
-
-		if (dayOfWeek !== 0 && dayOfWeek !== 6) {
-			count++;
-		}
-	}
-
-	return current;
 };
 
 const formatTime = (time: number): string => {
@@ -162,18 +126,7 @@ const getDateString = (year: number, month: number, day: number) => {
 	return `${year}-${month}-${day}`;
 };
 
-export type DeliveryTimesBase = {times: DeliveryTimeOption[]; isNextDay: boolean};
-
-export type DeliveryTimesWithDropShip = DeliveryTimesBase & {
-	dropShipTimes: {times: DeliveryTimeOption[]; date: string};
-};
-
-const withAsapDeliveryOption = (
-	times: DeliveryTimeOption[],
-	isNextDay: boolean,
-): DeliveryTimeOption[] => {
-	if (isNextDay) return times;
-
+const withAsapDeliveryOption = (times: DeliveryTimeOption[]): DeliveryTimeOption[] => {
 	if (times.some((option) => option.label === ASAP_DELIVERY_LABEL)) {
 		return times;
 	}
@@ -194,46 +147,68 @@ const withAsapDeliveryOption = (
 	];
 };
 
-export function getDynamicDeliveryTimes(
+export type DeliveryDay = {date: string; isToday: boolean; times: DeliveryTimeOption[]};
+
+const SEARCH_DAYS_AHEAD = 7;
+
+// 20:00 UTC is around midday in Vancouver all year, so stepping by UTC days never skips or repeats a Vancouver day.
+const toVancouverMidday = (calendarDay: string): Date => new Date(`${calendarDay}T20:00:00Z`);
+
+const longDateFormat = new Intl.DateTimeFormat("en-US", {
+	timeZone: "America/Vancouver",
+	weekday: "long",
+	month: "long",
+	day: "numeric",
+	year: "numeric",
+});
+
+/** Formats a `YYYY-MM-DD` calendar day the way orders and emails show it, such as `Saturday, January 2, 2027`. */
+export const formatDeliveryDate = (calendarDay: string): string =>
+	longDateFormat.format(toVancouverMidday(calendarDay));
+
+const findLaterDeliveryDay = (
 	deliveryTimesData: DeliveryTimeSlot[],
-	returnBothDays?: boolean,
-): DeliveryTimesBase | DeliveryTimesWithDropShip {
-	const now = new Date();
-	const {hourVancouver, minuteVancouver} = getVancouverDateTime(now);
-	const currentTime = hourVancouver + minuteVancouver / 60;
+	startDay: Date,
+	firstDayAhead: number,
+): DeliveryDay | null => {
+	for (let daysAhead = firstDayAhead; daysAhead <= SEARCH_DAYS_AHEAD; daysAhead++) {
+		const day = new Date(startDay);
+		day.setUTCDate(day.getUTCDate() + daysAhead);
+		const times = calculateSlotsForDate(day, deliveryTimesData, -1);
 
-	let deliveryTimes = calculateSlotsForDate(now, deliveryTimesData, currentTime);
-	const isNextDay = deliveryTimes.length === 0;
-
-	if (isNextDay) {
-		const tomorrow = new Date(now);
-		tomorrow.setDate(tomorrow.getDate() + 1);
-		deliveryTimes = calculateSlotsForDate(tomorrow, deliveryTimesData, -1);
+		if (times.length > 0) {
+			return {date: longDateFormat.format(day), isToday: false, times};
+		}
 	}
 
-	const base: DeliveryTimesBase = {
-		times: withAsapDeliveryOption(deliveryTimes, isNextDay),
-		isNextDay,
-	};
+	return null;
+};
 
-	if (!returnBothDays) {
-		return base;
+/** Returns today if it still has times, otherwise the next day within a week that does; `null` means none was found. */
+export function findRegularDeliveryDay(deliveryTimesData: DeliveryTimeSlot[]): DeliveryDay | null {
+	const {year, month, day, hourVancouver, minuteVancouver} = getVancouverDateTime();
+	const today = new Date(Date.UTC(year, month - 1, day, 20));
+	const times = calculateSlotsForDate(today, deliveryTimesData, hourVancouver + minuteVancouver / 60);
+
+	if (times.length > 0) {
+		return {
+			date: longDateFormat.format(today),
+			isToday: true,
+			times: withAsapDeliveryOption(times),
+		};
 	}
 
-	const dropShipDate = addBusinessDays(now, 2);
-	const dropShipSlots = calculateSlotsForDate(dropShipDate, deliveryTimesData, -1);
+	return findLaterDeliveryDay(deliveryTimesData, today, 1);
+}
 
-	const dropShipDateLabel = new Intl.DateTimeFormat("en-CA", {
-		timeZone: "America/Vancouver",
-		weekday: "short",
-		month: "short",
-		day: "numeric",
-	}).format(dropShipDate);
-
-	return {
-		...base,
-		dropShipTimes: {times: dropShipSlots, date: dropShipDateLabel},
-	};
+/**
+ * Returns the first day with times from `earliestDate` (`YYYY-MM-DD`) to a week after it; `null` means none was found.
+ */
+export function findDropShipDeliveryDay(
+	deliveryTimesData: DeliveryTimeSlot[],
+	earliestDate: string,
+): DeliveryDay | null {
+	return findLaterDeliveryDay(deliveryTimesData, toVancouverMidday(earliestDate), 0);
 }
 
 const calculateSlotsForDate = (
@@ -248,32 +223,27 @@ const calculateSlotsForDate = (
 	const regularSchedule = getSchedule(weekdayName, deliveryTimesData);
 
 	// Exception Dates for 2026
-	const exceptionSchedules: {[key: string]: TimeWindow[]} = {
-		"2026-1-22": [
+	const exceptionSchedules = new Map<string, TimeWindow[]>([
+		["2026-1-22", [
 			{start: 11, end: 13, applyDeliveryFee: true, asapDeliveryAvailable: false},
 			{start: 15, end: 16, applyDeliveryFee: true, asapDeliveryAvailable: false},
-		],
-		"2026-1-24": [
+		]],
+		["2026-1-24", [
 			{start: 13, end: 17, applyDeliveryFee: true, asapDeliveryAvailable: false},
 			{start: 20, end: 21, applyDeliveryFee: true, asapDeliveryAvailable: false},
-		],
-		"2026-1-26": [
+		]],
+		["2026-1-26", [
 			{start: 11, end: 13, applyDeliveryFee: true, asapDeliveryAvailable: false},
 			{start: 15, end: 17, applyDeliveryFee: true, asapDeliveryAvailable: false},
-		],
-		"2026-1-27": [
+		]],
+		["2026-1-27", [
 			{start: 11, end: 13, applyDeliveryFee: true, asapDeliveryAvailable: false},
 			{start: 15, end: 16, applyDeliveryFee: true, asapDeliveryAvailable: false},
 			{start: 19, end: 20.5, applyDeliveryFee: true, asapDeliveryAvailable: false},
-		],
-	};
+		]],
+	]);
 
-	// Determine applicable schedule
-	let schedule = regularSchedule;
-
-	if (exceptionSchedules[dateString]) {
-		schedule = exceptionSchedules[dateString];
-	}
+	const schedule = exceptionSchedules.get(dateString) ?? regularSchedule;
 
 	const deliveryTimes: DeliveryTimeOption[] = [];
 
@@ -306,25 +276,4 @@ const calculateSlotsForDate = (
 	});
 
 	return deliveryTimes;
-};
-
-export const getNextTwoBusinessDaysFormatted = (): string => {
-	const date = addBusinessDays(new Date(), 2);
-	const month = date.toLocaleString("en-US", {month: "long", timeZone: "America/Vancouver"});
-
-	const day = parseInt(
-		date.toLocaleString("en-US", {day: "numeric", timeZone: "America/Vancouver"}),
-		10
-	);
-
-	const suffix =
-		day % 10 === 1 && day !== 11
-			? "st"
-			: day % 10 === 2 && day !== 12
-				? "nd"
-				: day % 10 === 3 && day !== 13
-					? "rd"
-					: "th";
-
-	return `${month} ${day}${suffix}`;
 };

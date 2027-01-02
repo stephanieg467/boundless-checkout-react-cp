@@ -25,7 +25,7 @@ const DROP_SHIP_PAID_SLOT = "2pm - 3pm";
 
 const DROP_SHIP_FREE_SLOT = "4pm - 5pm";
 
-// Regular items arrive on Wednesday and drop-ship items two business days later, on Friday.
+// Regular items arrive on Wednesday and drop-ship items on Friday, the day the storefront returns.
 const deliveryTimes: DeliveryTimeSlot[] = [
 	{days: ["Wednesday"], timeStart: "10:00", timeEnd: "11:00", applyDeliveryFee: true},
 	{days: ["Wednesday"], timeStart: "12:00", timeEnd: "13:00", applyDeliveryFee: false, asapDeliveryAvailable: true},
@@ -89,7 +89,10 @@ const setup = ({
 		...orderOverrides,
 	});
 
-	stubCheckoutApi({"/api/deliveryTimes": () => Response.json(deliveryTimes)});
+	stubCheckoutApi({
+		"/api/deliveryTimes": () => Response.json(deliveryTimes),
+		"/api/dropShipDate": () => Response.json({date: "2026-07-10"}),
+	});
 	setLocalStorageCheckoutData({order, total});
 
 	const {store} = renderCheckout(<DeliveryDetailsForm />, {
@@ -192,7 +195,7 @@ describe("DeliveryDetailsForm drop-ship delivery details", () => {
 			expectedTotalPrice: "17.30",
 		},
 	])(
-		"saves drop_ship_delivery_time and recalculates drop-ship-only Delivery totals for $selectedSlot",
+		"saves the drop-ship delivery time and date and recalculates drop-ship-only Delivery totals for $selectedSlot",
 		async ({
 			selectedSlot,
 			staleShippingRate,
@@ -206,6 +209,7 @@ describe("DeliveryDetailsForm drop-ship delivery details", () => {
 			const saved = await continueToPayment();
 
 			expect(saved.order.drop_ship_delivery_time).toBe(selectedSlot);
+			expect(saved.order.drop_ship_delivery_date).toBe("Friday, July 10, 2026");
 			expectSavedDeliveryTotals({
 				saved,
 				expectedRate,

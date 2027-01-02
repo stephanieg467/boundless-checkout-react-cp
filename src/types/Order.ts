@@ -69,7 +69,9 @@ export interface IOrderWithCustmAttr {
 	};
 	tip?: string;
 	delivery_time?: string;
+	delivery_date?: string;
 	drop_ship_delivery_time?: string;
+	drop_ship_delivery_date?: string;
 	paid_at: string | null;
 }
 
